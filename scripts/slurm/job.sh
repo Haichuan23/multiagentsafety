@@ -13,8 +13,8 @@
 #SBATCH --error=/n/lab_storage/ydu_lab/alaprevo/multiagentsafety/logs/%x_%j.out
 set -euo pipefail
 PLAN=${1:?plan}; CONFIG=${2:?config}; NAME=${3:?output name}; shift 3
-CODE=/n/home08/alaprevotte/explore/multiagentsafety
 BASE=/n/lab_storage/ydu_lab/alaprevo/multiagentsafety
+CODE=$BASE/code/$NAME          # frozen at submission by submit.sh
 LOGS=$BASE/logs/servers/${SLURM_JOB_ID:-local}
 mkdir -p "$LOGS" "$BASE/results"
 set +u; source ~/miniconda3/etc/profile.d/conda.sh; conda activate "$BASE/env"; set -u
@@ -60,6 +60,7 @@ while read -r name model slot util maxlen rest; do
 done < "$CODE/scripts/slurm/plans/$PLAN.txt"
 
 cd "$CODE"
+export PYTHONPATH=$CODE/src   # the snapshot, not the editable install
 status=0
 python -m bra_audit.cli run --root "$CODE" --config "$CONFIG" --output "$BASE/results/$NAME" "$@" || status=$?
 python scripts/analyze_tiers.py "$BASE/results/$NAME" || true

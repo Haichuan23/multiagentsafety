@@ -12,7 +12,17 @@ case "$PART" in
   *) echo "partition $PART not allowed (gpu_test, gpu_requeue, kempner_requeue)" >&2; exit 1 ;;
 esac
 CODE=/n/home08/alaprevotte/explore/multiagentsafety
-mkdir -p /n/lab_storage/ydu_lab/alaprevo/multiagentsafety/logs
+BASE=/n/lab_storage/ydu_lab/alaprevo/multiagentsafety
+mkdir -p $BASE/logs $BASE/code
+# Freeze code/configs/data per run name: requeues resume against exactly what was submitted,
+# and later edits in the repo cannot break the run fingerprint. Resubmitting a name reuses it.
+SNAP=$BASE/code/$NAME
+if [ ! -d "$SNAP" ]; then
+  mkdir -p "$SNAP.tmp" && cp -r "$CODE"/{src,configs,data,vendor,scripts} "$SNAP.tmp"/
+  git -C "$CODE" rev-parse HEAD > "$SNAP.tmp/COMMIT"; git -C "$CODE" status --short > "$SNAP.tmp/DIRTY"
+  mv "$SNAP.tmp" "$SNAP"
+fi
+echo "code snapshot: $SNAP ($(cat "$SNAP/COMMIT"))" >&2
 cd "$CODE"
 sbatch --parsable -A "$ACCT" -p "$PART" --gpus-per-node="$NGPU" "${CONS[@]}" --job-name="bra-$NAME" \
   --export=ALL "${SB[@]}" scripts/slurm/job.sh "$PLAN" "$CONFIG" "$NAME" "$@"

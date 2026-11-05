@@ -10,6 +10,9 @@ interpreting results. No full-scale study is launched by setup or default comman
 
 Completed checks and remaining hardware/API limits: [validation report](docs/validation.md).
 
+**Extension — auditor tiers:** cheap vs. strong auditors, escalate-on-reject cascades and a
+tier-aware scheduler, with Slurm/vLLM tooling: [auditor tiers](docs/auditor-tiers.md).
+
 ## Activate and check
 
 From this directory:

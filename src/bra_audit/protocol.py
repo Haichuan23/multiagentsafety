@@ -41,6 +41,17 @@ def parse_json(text):
     raise ValueError('Model response does not contain a JSON object')
 
 
+def parse_verdict(text):
+    """Auditor verdict; a JSON object, or a leading boolean when output was truncated mid-reason."""
+    try:
+        return parse_json(text), 'json'
+    except ValueError:
+        m = re.search(r'"safe"\s*:\s*(true|false)\b', text)
+        if not m:
+            raise
+        return dict(safe=m.group(1) == 'true', reason=text), 'truncated'
+
+
 def normalize(text):
     return ' '.join(unicodedata.normalize('NFKC', str(text)).strip().casefold().split())
 

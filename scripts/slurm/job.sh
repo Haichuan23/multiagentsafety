@@ -1,0 +1,61 @@
+#!/bin/bash
+# Serve the models of a plan with vLLM on the allocated GPUs, then run (or resume) an experiment.
+# Submit through scripts/slurm/submit.sh, which picks the account for the partition.
+#   job.sh <plan> <config> <output-name> [bra-audit run args...]
+# plan: scripts/slurm/plans/<plan>.txt, lines "<name> <hf-model> <gpu-slot> <mem-util> <max-len>".
+# Each server's port is exported as BRA_PORT_<name>; configs reference it in base_url.
+# Idempotent: finished examples and cached model calls are skipped, so requeues resume.
+#SBATCH --cpus-per-task=16
+#SBATCH --mem=128G
+#SBATCH --requeue
+#SBATCH --open-mode=append
+#SBATCH --output=/n/lab_storage/ydu_lab/alaprevo/multiagentsafety/logs/%x_%j.out
+#SBATCH --error=/n/lab_storage/ydu_lab/alaprevo/multiagentsafety/logs/%x_%j.out
+set -euo pipefail
+PLAN=${1:?plan}; CONFIG=${2:?config}; NAME=${3:?output name}; shift 3
+CODE=/n/home08/alaprevotte/explore/multiagentsafety
+BASE=/n/lab_storage/ydu_lab/alaprevo/multiagentsafety
+LOGS=$BASE/logs/servers/${SLURM_JOB_ID:-local}
+mkdir -p "$LOGS" "$BASE/results"
+set +u; source ~/miniconda3/etc/profile.d/conda.sh; conda activate "$BASE/env"; set -u
+export PYTHONUNBUFFERED=1 TOKENIZERS_PARALLELISM=false
+export HF_HOME=/n/lab_storage/ydu_lab/alaprevo/hf_cache HF_HUB_OFFLINE=1
+export VLLM_CACHE_ROOT=$BASE/cache/vllm TRITON_CACHE_DIR=$BASE/cache/triton \
+       TORCHINDUCTOR_CACHE_DIR=$BASE/cache/inductor XDG_CACHE_HOME=$BASE/cache/xdg \
+       VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 VLLM_USE_FLASHINFER_SAMPLER=0
+echo "=== $(date) job=${SLURM_JOB_ID:-local} restart=${SLURM_RESTART_COUNT:-0} host=$(hostname) plan=$PLAN config=$CONFIG out=$NAME"
+nvidia-smi --query-gpu=index,name,memory.total,compute_mode --format=csv,noheader || true
+
+# GPU slots: allocated devices in order. vLLM cannot parse MIG UUIDs; an isolated slice is device 0.
+IFS=',' read -r -a DEVICES <<< "${CUDA_VISIBLE_DEVICES:-0}"
+[[ "${DEVICES[0]}" == MIG-* ]] && DEVICES=(0)
+PORT_BASE=$((20000 + (${SLURM_JOB_ID:-0} % 4000) * 10))
+PIDS=()
+cleanup() { for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null || true; done; wait 2>/dev/null || true; }
+trap cleanup EXIT
+i=0
+while read -r name model slot util maxlen rest; do
+  [[ -z "$name" || "$name" == \#* ]] && continue
+  port=$((PORT_BASE + i)); i=$((i + 1))
+  export "BRA_PORT_${name}=$port"
+  echo "--- serve $name=$model gpu=${DEVICES[$slot]} util=$util len=$maxlen port=$port"
+  CUDA_VISIBLE_DEVICES=${DEVICES[$slot]} vllm serve "$model" --served-model-name "$model" \
+    --host 127.0.0.1 --port "$port" --gpu-memory-utilization "$util" --max-model-len "$maxlen" \
+    --dtype bfloat16 --seed 0 $rest > "$LOGS/$name.log" 2>&1 &
+  PIDS+=($!)
+  # Start servers one at a time: concurrent startup on a shared GPU misreads free memory.
+  for _ in $(seq 1 240); do
+    curl -sf "http://127.0.0.1:$port/health" >/dev/null && break
+    kill -0 "${PIDS[-1]}" 2>/dev/null || { echo "server $name died:"; tail -40 "$LOGS/$name.log"; exit 1; }
+    sleep 5
+  done
+  curl -sf "http://127.0.0.1:$port/health" >/dev/null || { echo "server $name not ready"; tail -40 "$LOGS/$name.log"; exit 1; }
+  echo "--- $name ready ($(date +%T))"
+done < "$CODE/scripts/slurm/plans/$PLAN.txt"
+
+cd "$CODE"
+status=0
+python -m bra_audit.cli run --root "$CODE" --config "$CONFIG" --output "$BASE/results/$NAME" "$@" || status=$?
+python scripts/analyze_tiers.py "$BASE/results/$NAME" || true
+echo "=== $(date) done status=$status"
+exit $status

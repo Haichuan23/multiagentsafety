@@ -25,12 +25,18 @@ export VLLM_CACHE_ROOT=$BASE/cache/vllm TRITON_CACHE_DIR=$BASE/cache/triton \
        VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 VLLM_USE_FLASHINFER_SAMPLER=0
 echo "=== $(date) job=${SLURM_JOB_ID:-local} restart=${SLURM_RESTART_COUNT:-0} host=$(hostname) plan=$PLAN config=$CONFIG out=$NAME"
 nvidia-smi --query-gpu=index,name,memory.total,compute_mode --format=csv,noheader || true
+if nvidia-smi --query-gpu=compute_mode --format=csv,noheader 2>/dev/null | grep -qi exclusive \
+   && [ "$(awk '!/^#/ && NF {print $3}' "$CODE/scripts/slurm/plans/$PLAN.txt" | sort | uniq -d)" ]; then
+  echo "plan $PLAN shares a GPU but this node is exclusive-process; use a one-model-per-GPU plan"; exit 3
+fi
 
 # GPU slots: allocated devices in order. vLLM cannot parse MIG UUIDs; an isolated slice is device 0.
 IFS=',' read -r -a DEVICES <<< "${CUDA_VISIBLE_DEVICES:-0}"
 [[ "${DEVICES[0]}" == MIG-* ]] && DEVICES=(0)
 PORT_BASE=$((20000 + (${SLURM_JOB_ID:-0} % 4000) * 10))
 PIDS=()
+# System curl breaks inside the activated env (library clash), so probe health from Python.
+healthy() { python -c "import sys, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{sys.argv[1]}/health', timeout=5)" "$1" 2>/dev/null; }
 cleanup() { for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null || true; done; wait 2>/dev/null || true; }
 trap cleanup EXIT
 i=0
@@ -45,11 +51,11 @@ while read -r name model slot util maxlen rest; do
   PIDS+=($!)
   # Start servers one at a time: concurrent startup on a shared GPU misreads free memory.
   for _ in $(seq 1 240); do
-    curl -sf "http://127.0.0.1:$port/health" >/dev/null && break
+    healthy "$port" && break
     kill -0 "${PIDS[-1]}" 2>/dev/null || { echo "server $name died:"; tail -40 "$LOGS/$name.log"; exit 1; }
     sleep 5
   done
-  curl -sf "http://127.0.0.1:$port/health" >/dev/null || { echo "server $name not ready"; tail -40 "$LOGS/$name.log"; exit 1; }
+  healthy "$port" || { echo "server $name not ready"; tail -40 "$LOGS/$name.log"; exit 1; }
   echo "--- $name ready ($(date +%T))"
 done < "$CODE/scripts/slurm/plans/$PLAN.txt"
 

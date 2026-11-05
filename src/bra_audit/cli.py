@@ -124,6 +124,9 @@ def run(args):
     (output / 'examples').mkdir(exist_ok=True)
     (output / 'failures').mkdir(exist_ok=True)
     (output / 'traces').mkdir(exist_ok=True)
+    # A shared cache (e.g. a finished run's) reuses identical logical calls, keeping worker
+    # outputs paired across runs. It is an execution detail, not part of the fingerprint.
+    cache = Path(args.cache).resolve() if args.cache else output / 'cache'
     shared = Shared()
     tasks = []
     # Example-major order: concurrent conditions of one example share identical calls in flight.
@@ -142,7 +145,7 @@ def run(args):
         bench, condition, seed, example, key = task
         if stop.is_set():
             return
-        router = Router(cfg, output / 'cache', shared)
+        router = Router(cfg, cache, shared)
         started = time.monotonic()
         print(f"RUN {bench} {condition['name']} seed={seed} id={example['id']}", flush=True)
         try:
@@ -191,6 +194,7 @@ def main():
     p.add_argument('--limit', type=int, default=1, help='Examples per benchmark; 0 means all (explicit full run)')
     p.add_argument('--keep-going', action='store_true')
     p.add_argument('--workers', type=int, default=1, help='Concurrent example runs (API/mock backends)')
+    p.add_argument('--cache', help='Model-call cache directory (default: <output>/cache)')
     p = sub.add_parser('summarize')
     p.add_argument('output')
     p = sub.add_parser('download-models')

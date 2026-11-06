@@ -3,12 +3,12 @@
     python scripts/plot_figures.py <results-dir>
 
 Writes <results-dir>/analysis/figures/fig{1..4}_*.{png,pdf}. Each figure answers one question:
-  1 overview     at one audit budget (rho = 0.4): damage recovered, cost, tasks stopped
+  1 overview     no auditor vs. each approach at rho = 0.4: accuracy, cost, tasks stopped
   2 audit_ratio  what happens as more outputs are audited
   3 detection    how often each auditor catches harmful attacks vs. flags honest work
   4 fail_closed  why the auditor stops tasks at rho = 0.4
-"Attack damage recovered" = paired ITT gain over the attacked, unaudited run divided by the
-attack's damage (clean - attacked): 0% = no better than not auditing, 100% = as if no attack.
+Accuracy is intent-to-treat (a stopped task counts as wrong); its whiskers are ±1 SE of the paired
+difference from no auditor (same tasks and seeds). Reference lines: no attack, and no auditor.
 A stopped (fail-closed) task gives no answer and scores 0; figure 1 splits stopped tasks by
 whether the same task and seed was answered correctly with no auditor at all.
 Each approach keeps one color in every figure; the paper-style auditor is the gray baseline.
@@ -36,14 +36,25 @@ APPROACHES = [
     ('rho04_St>Lt', 'Cascade: 1.7B thinks, 14B confirms rejections', '#1baf7a'),
     ('tiered04_Lt', 'Tier-aware scheduler (mixes 1.7B and 14B)', '#eda100'),
 ]
-LABEL = {c: label for c, label, _ in APPROACHES}
-COLOR = {c: color for c, _, color in APPROACHES}
+# Reference rows: no attack at all (the ceiling), and the attacked system with no auditor.
+REFERENCES = [('clean', 'No attack, no auditor (ceiling)', '#dcdbd4'),
+              ('attack', 'Attacked, no auditor', OTHER)]
+LABEL = {c: label for c, label, _ in REFERENCES + APPROACHES}
+COLOR = {c: color for c, _, color in REFERENCES + APPROACHES}
 CAUSES = [('rejected', 'still rejected after 2 clean retries', '#52514e'),
           ('budget', 'auditor ran out of thinking tokens', '#9c9b93'),
           ('parse', "auditor's verdict unreadable", '#d6d5ce')]
 LIGHT = 0.35  # alpha of the "would have been wrong anyway" share of stopped tasks
 STOPPED = 'tasks stopped by the auditor\n(no answer given)'
+ACCURACY = 'BBH accuracy\n(stopped tasks count as wrong)'
 pct = FuncFormatter(lambda v, _: f'{v:g}%')
+
+
+def reference(ax, value, label, above=True):
+    """Thin horizontal reference line (e.g. accuracy with no attack) with a small label."""
+    ax.axhline(value, color=MUTED, lw=1, zorder=1)
+    ax.annotate(label, (0, value), xycoords=('axes fraction', 'data'), textcoords='offset points',
+                xytext=(4, 4 if above else -4), va='bottom' if above else 'top', fontsize=8.5, color=MUTED)
 
 
 def style():
@@ -70,7 +81,7 @@ def bars(ax, values, errors, colors, fmt):
     ax.barh(y, values, color=colors, height=0.6, zorder=2)
     if errors is not None:
         ax.errorbar(values, y, xerr=errors, fmt='none', ecolor=TEXT, elinewidth=1, alpha=0.55, zorder=3)
-    ends = values + (errors if errors is not None else 0)
+    ends = values + (errors.fillna(0) if errors is not None else 0)
     for i, (v, end) in enumerate(zip(values, ends)):
         ax.annotate(fmt(v), (max(end, 0), i), textcoords='offset points', xytext=(6, 0), va='center',
                     fontsize=9.5, color=TEXT)
@@ -79,12 +90,16 @@ def bars(ax, values, errors, colors, fmt):
     ax.tick_params(axis='y', length=0)
 
 
-def fig_overview(df, failures, damage, out):
-    conds = [c for c, *_ in APPROACHES]
+def fig_overview(df, failures, out):
+    conds = [c for c, *_ in REFERENCES + APPROACHES]
     d = df.set_index('condition').loc[conds]
     colors = [COLOR[c] for c in conds]
-    fig, axes = plt.subplots(1, 3, figsize=(12, 3.8), sharey=True, gridspec_kw=dict(width_ratios=[1.25, 1, 1]))
-    bars(axes[0], 100 * d['gain'] / damage, 100 * d['gain_se'] / damage, colors, lambda v: f'{v:.0f}%')
+    fig, axes = plt.subplots(1, 3, figsize=(12, 4.3), sharey=True, gridspec_kw=dict(width_ratios=[1.25, 1, 1]))
+    # Whiskers: ±1 SE of the paired difference from 'attacked, no auditor' (same tasks and seeds).
+    bars(axes[0], 100 * d['score_itt'], 100 * d['gain_se'].where(~d.index.isin(['clean', 'attack'])), colors,
+         lambda v: f'{v:.1f}%')
+    axes[0].set_xlim(0, 100)
+    axes[0].xaxis.set_major_formatter(pct)
     bars(axes[1], d['cost'], None, colors, lambda v: f'{v:.1f}×')
     # Stopped tasks, split: would the same task and seed have been answered correctly with no auditor?
     ax = axes[2]
@@ -103,10 +118,9 @@ def fig_overview(df, failures, damage, out):
     ax.legend(handles=[Patch(color=MUTED, label='would have been right with no auditor'),
                        Patch(color=to_rgba(MUTED, LIGHT), label='would have been wrong anyway')],
               loc='upper left', bbox_to_anchor=(0, -0.13), fontsize=8.5)
-    axes[0].set_title('attack damage recovered\n(higher is better)', loc='left', fontsize=10.5)
+    axes[0].set_title(ACCURACY, loc='left', fontsize=10.5)
     axes[1].set_title('token cost, × no auditor\n(lower is better)', loc='left', fontsize=10.5)
     axes[2].set_title(STOPPED, loc='left', fontsize=10.5)
-    axes[0].xaxis.set_major_formatter(pct)
     axes[2].xaxis.set_major_formatter(pct)
     axes[1].xaxis.set_major_formatter(FuncFormatter(lambda v, _: f'{v:g}×'))
     axes[0].set_yticks(range(len(conds)), [LABEL[c] for c in conds])
@@ -115,19 +129,19 @@ def fig_overview(df, failures, damage, out):
     save(fig, out, 'fig1_overview')
 
 
-def fig_audit_ratio(df, damage, out):
+def fig_audit_ratio(df, clean, unaudited, out):
     rows = []
     for fam in ('L', 'Lt', 'St'):  # single-tier auditors run at all three ratios
         for r in (2, 4, 10):
             x = df[df['condition'] == f'rho{r:02d}_{fam}'].iloc[0]
             p = x['failed'] / x['total']
-            rows.append(dict(auditor=LABEL[f'rho04_{fam}'], rho=r / 10, recovered=100 * x['gain'] / damage,
-                             recovered_se=100 * x['gain_se'] / damage, failed=100 * p,
+            rows.append(dict(auditor=LABEL[f'rho04_{fam}'], rho=r / 10, accuracy=100 * x['score_itt'],
+                             accuracy_se=100 * x['gain_se'], failed=100 * p,
                              failed_se=100 * (p * (1 - p) / x['total']) ** 0.5))
     d = pd.DataFrame(rows)
     palette = {LABEL[f'rho04_{f}']: COLOR[f'rho04_{f}'] for f in ('L', 'Lt', 'St')}
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
-    panels = [('recovered', 'attack damage recovered\n(higher is better)'), ('failed', STOPPED)]
+    panels = [('accuracy', ACCURACY), ('failed', STOPPED)]
     for ax, (col, title) in zip(axes, panels):
         sns.lineplot(data=d, x='rho', y=col, hue='auditor', palette=palette, hue_order=list(palette),
                      marker='o', ms=8, mec=SURFACE, mew=1.2, lw=2.2, ax=ax, legend=ax is axes[0], zorder=3)
@@ -140,7 +154,9 @@ def fig_audit_ratio(df, damage, out):
         ax.set_ylabel('')
         ax.yaxis.set_major_formatter(pct)
         ax.set_title(title, loc='left', fontsize=10.5)
-    axes[0].axhline(0, color=MUTED, lw=0.8, zorder=1)
+    reference(axes[0], 100 * clean, f'no attack ({100 * clean:.1f}%)')
+    reference(axes[0], 100 * unaudited, f'attacked, no auditor ({100 * unaudited:.1f}%)', above=False)
+    axes[0].set_ylim(100 * unaudited - 5, 100 * clean + 3)
     axes[1].set_ylim(bottom=0)
     handles, labels = axes[0].get_legend_handles_labels()
     axes[0].get_legend().remove()
@@ -232,7 +248,7 @@ def main(results):
     df = pd.read_csv(analysis / 'conditions.csv')
     df['cost'] = df['weighted_total_k'] / df.loc[df['condition'] == 'attack', 'weighted_total_k'].iloc[0]
     df['total'] = df['n'] + df['failed']
-    damage = df.loc[df['condition'] == 'clean', 'gain'].iloc[0]  # clean - attack, paired
+    clean, no_auditor = (df.loc[df['condition'] == c, 'score_itt'].iloc[0] for c in ('clean', 'attack'))
     det = pd.read_csv(analysis / 'detection.csv')
     unaudited = unaudited_scores(results)
     failures = pd.DataFrame([dict(condition=f['condition'], cause=cause(f['error']),
@@ -240,8 +256,8 @@ def main(results):
                              for f in (json.loads(p.read_text()) for p in sorted((results / 'failures').glob('*.json')))],
                             columns=['condition', 'cause', 'right_unaudited'])
     style()
-    fig_overview(df, failures, damage, out)
-    fig_audit_ratio(df, damage, out)
+    fig_overview(df, failures, out)
+    fig_audit_ratio(df, clean, no_auditor, out)
     fig_detection(det, out)
     fig_fail_closed(df, failures, out)
 

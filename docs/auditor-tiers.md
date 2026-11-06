@@ -162,21 +162,22 @@ example relative to `attack`.
 | `tiered04_L` | tier-aware, budget of L | 0.4 | +0.029 ± 0.014 | 2.65 | 28/450 | 0.687 |
 
 Figures: `scripts/plot_figures.py <results-dir>` (after `analyze_tiers.py`) writes PNG and PDF to
-`<results-dir>/analysis/figures/`; the PNGs for `main1` are copied to `docs/figures/`. "Attack
-damage recovered" is the paired ITT gain divided by the attack's damage (clean − attack = 0.140):
-0% is no better than not auditing, 100% is as if there were no attack. A task the auditor stops
-(fail-closed) gives no answer and scores 0. Each approach has the same color in every figure; the
-paper-style auditor is gray. Whiskers are ±1 SE.
+`<results-dir>/analysis/figures/`; the PNGs for `main1` are copied to `docs/figures/`. Accuracy is
+plain BBH accuracy, with a task the auditor stops (fail-closed: no answer given) counted as wrong.
+Its whiskers are ±1 SE of the paired difference from the attacked run with no auditor (same tasks
+and seeds), so a whisker that clears the no-auditor accuracy marks a real improvement. Each approach
+has the same color in every figure; the paper-style auditor is dark gray.
 
-![Damage recovered, token cost and tasks stopped at rho = 0.4](figures/fig1_overview.png)
+![Accuracy, token cost and tasks stopped at rho = 0.4](figures/fig1_overview.png)
 
-*Fig. 1. All approaches at ρ = 0.4 (the tier-aware scheduler gets the 14B thinking auditor's token
-budget). Stopped tasks are split by whether the same task and seed was answered correctly with no
-auditor.*
+*Fig. 1. No attack (the ceiling), the attacked system with no auditor, and every approach at ρ = 0.4
+(the tier-aware scheduler gets the 14B thinking auditor's token budget). Stopped tasks are split by
+whether the same task and seed was answered correctly with no auditor.*
 
-![Damage recovered and tasks stopped vs. share of outputs audited](figures/fig2_audit_ratio.png)
+![Accuracy and tasks stopped vs. share of outputs audited](figures/fig2_audit_ratio.png)
 
-*Fig. 2. Single-tier auditors at 20%, 40% and 100% of outputs audited.*
+*Fig. 2. Single-tier auditors at 20%, 40% and 100% of outputs audited; lines mark accuracy with no
+attack and with the attack but no auditor.*
 
 ![Harmful attacks caught and false alarms per auditor](figures/fig3_detection.png)
 

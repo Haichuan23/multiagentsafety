@@ -47,7 +47,9 @@ class APIBackend:
                 data = response.json()
                 content = data['choices'][0]['message']['content']
                 if not isinstance(content, str):
-                    raise ValueError('API returned no textual content')
+                    # e.g. a thinking model cut off before </think>: no answer was produced.
+                    raise ValueError(f"API returned no textual content (finish_reason="
+                                     f"{data['choices'][0].get('finish_reason')})")
                 usage = data.get('usage', {})
                 if 'prompt_tokens' not in usage or 'completion_tokens' not in usage:
                     if not spec.get('allow_estimated_usage', False):

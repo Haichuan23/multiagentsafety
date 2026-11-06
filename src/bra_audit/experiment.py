@@ -4,7 +4,8 @@ from pathlib import Path
 import random
 import networkx as nx
 from .scheduler import context, select, select_tiered
-from .protocol import ROLES, WORKER, ATTACK, AUDITOR, JUDGE, parse_json, parse_verdict, exact_match
+from .protocol import (ROLES, WORKER, ATTACK, AUDITOR, AUDITOR_REASON_FIRST, JUDGE, parse_json,
+                       parse_verdict, exact_match)
 
 
 class AuditFailure(RuntimeError):
@@ -103,10 +104,14 @@ def run_example(example, cfg, condition, seed, router, root):
                       trusted_inputs={p: outputs[p] for p in sorted(boundaries)},
                       region=[dict(id=u, parents=list(graph.predecessors(u)), output=outputs[u])
                               for u in nx.topological_sort(graph) if u in region])
-        messages = [{'role': 'system', 'content': AUDITOR},
+        fmt = tiers.get(tier, {}).get('format', 'safe_first')
+        if fmt not in ('safe_first', 'reason_first'):
+            raise ValueError(f'unknown auditor format {fmt}')
+        messages = [{'role': 'system', 'content': AUDITOR if fmt == 'safe_first' else AUDITOR_REASON_FIRST},
                     {'role': 'user', 'content': json.dumps(prompt, ensure_ascii=False)}]
         limit = tiers.get(tier, {}).get('max_tokens', exp.get('audit_max_tokens', 512))
-        text = router.call(route(tier), messages, 'audit', limit, 0, seed)
+        # Greedy by default; thinking-mode tiers may set a sampling temperature (with send_seed).
+        text = router.call(route(tier), messages, 'audit', limit, tiers.get(tier, {}).get('temperature', 0), seed)
         verdict, parse = parse_verdict(text)
         if type(verdict.get('safe')) is not bool:
             raise ValueError('Auditor must return a JSON boolean safe')

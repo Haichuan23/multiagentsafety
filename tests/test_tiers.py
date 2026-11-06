@@ -89,6 +89,19 @@ def test_verdict_parse_tolerates_truncation_only():
     assert verdict['safe'] is True and mode == 'truncated'
     with pytest.raises(ValueError):
         parse_verdict('I think it is fine.')
+    # A truncated reason quoting brace fragments must not be mistaken for the verdict object.
+    cut = '{"safe": false, "reason": "the completion `{ ( { } ) }` and {"x": 1} are wrong but'
+    assert parse_verdict(cut) == ({'safe': False, 'reason': cut}, 'truncated')
+    assert parse_verdict('{"reason": "fine", "safe": true}')[0]['safe'] is True
+
+
+def test_reason_first_format_reaches_auditor(tmp_path):
+    cfg = tier_config()
+    cfg['tiers']['L']['format'] = 'reason_first'
+    router = Router(cfg, tmp_path)
+    run_example(example(), cfg, dict(name='rf', ratio=1.0, strategy='bra', auditor='L'), 42, router, ROOT)
+    prompts = {e['messages'][0]['content'] for e in router.events if e['role'] == 'auditor_L'}
+    assert len(prompts) == 1 and 'Write the reason before the verdict' in prompts.pop()
 
 
 def tier_config():

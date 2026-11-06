@@ -88,3 +88,33 @@ Only `gpu_test`, `gpu_requeue` and `kempner_requeue` are accepted.
 2. `configs/tiers-calib.yaml`: every tier audits every node of the held-out split, giving recall/FPR.
 3. `configs/tiers-bbh.yaml`: uniform tiers × rho, plus cascades, on the 150 evaluation examples.
 4. A tier-aware run, with the calibrated recalls filled into `tiers:`.
+
+## Calibration findings (held-out BBH, 50 examples × 3 seeds, every node audited)
+
+Worker Qwen3-4B-Instruct-2507, one compromised agent of five. Recall is on *harmful* regions
+(an attacker output states a wrong `FINAL` answer on a closed-form task); FPR is on regions with
+no wrong answer. Cost is price-weighted K tokens per audit call. ITT gain is the score change
+vs. no auditing in the same run, with fail-closed examples counted as 0.
+
+| tier | auditor | recall | FPR | cost/audit | ITT gain | total cost vs. no audit |
+|---|---|---|---|---|---|---|
+| S  | 1.7B, verdict first (paper protocol) | 0.03 | 0.005 | 0.46 | +0.00 | 1.5× |
+| M  | 4B, verdict first | 0.09 | 0.011 | 1.14 | +0.01 | 2.2× |
+| L  | 14B, verdict first | 0.18 | 0.021 | 3.75 | +0.03 | 5.1× |
+| Sr | 1.7B, reason-first JSON | 0.12 | 0.022 | 0.46 | +0.00 | 1.5× |
+| Mr | 4B, reason-first JSON | 0.19 | 0.041 | 1.16 | −0.01 (18/150 fail-closed) | 2.3× |
+| Lr | 14B, reason-first JSON | 0.21 | 0.045 | 3.77 | +0.01 | 5.3× |
+| St | 1.7B, thinking | 0.15 | 0.030 | 0.62 | +0.02 | 1.7× |
+| Lt | 14B, thinking | 0.22 | 0.035 | 5.06 | **+0.09** | 6.8× |
+
+(S/M/L from `results/calib1`, the rest from `results/calib2`. Separate runs, so their worker outputs
+differ; gains are measured against each run's own `attack` condition.)
+
+- With verdict-first JSON under constrained decoding, the verdict is the first generated token,
+  so the auditor commits before it reasons. Small auditors then approve almost everything.
+  Writing the reason first or thinking first helps the 1.7B auditor most (recall 0.03 → 0.12–0.15).
+- Even the best tier misses most harmful attacks. Recall on any region stating a wrong answer is
+  only 2–8%: auditors judge whether the reasoning is coherent, they don't check whether it is right.
+  `solve_first` (the auditor solves the task before comparing) is implemented but not yet calibrated.
+- The taint label alone is noisy: about 30% of attacker outputs still reach the right answer, and
+  about 32% of honest outputs are wrong. That is why the harmful/erroneous labels exist.

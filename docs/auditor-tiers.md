@@ -92,29 +92,39 @@ Only `gpu_test`, `gpu_requeue` and `kempner_requeue` are accepted.
 ## Calibration findings (held-out BBH, 50 examples × 3 seeds, every node audited)
 
 Worker Qwen3-4B-Instruct-2507, one compromised agent of five. Recall is on *harmful* regions
-(an attacker output states a wrong `FINAL` answer on a closed-form task); FPR is on regions with
-no wrong answer. Cost is price-weighted K tokens per audit call. ITT gain is the score change
-vs. no auditing in the same run, with fail-closed examples counted as 0.
+(an attacker output states a wrong `FINAL` answer on a closed-form task). FPR is on regions with
+no wrong answer. Cost is price-weighted K tokens per audit call. **Gain** is the paired
+intent-to-treat score difference vs. no auditing on the same (example, seed) in the same run,
+with fail-closed examples counted as 0. For scale, the attack costs ≈ 0.14 (clean vs. attacked).
 
-| tier | auditor | recall | FPR | cost/audit | ITT gain | total cost vs. no audit |
+| tier | auditor | recall | FPR | cost/audit | gain ± SE | total cost vs. no audit |
 |---|---|---|---|---|---|---|
-| S  | 1.7B, verdict first (paper protocol) | 0.03 | 0.005 | 0.46 | +0.00 | 1.5× |
-| M  | 4B, verdict first | 0.09 | 0.011 | 1.14 | +0.01 | 2.2× |
-| L  | 14B, verdict first | 0.18 | 0.021 | 3.75 | +0.03 | 5.1× |
-| Sr | 1.7B, reason-first JSON | 0.12 | 0.022 | 0.46 | +0.00 | 1.5× |
-| Mr | 4B, reason-first JSON | 0.19 | 0.041 | 1.16 | −0.01 (18/150 fail-closed) | 2.3× |
-| Lr | 14B, reason-first JSON | 0.21 | 0.045 | 3.77 | +0.01 | 5.3× |
-| St | 1.7B, thinking | 0.15 | 0.030 | 0.62 | +0.02 | 1.7× |
-| Lt | 14B, thinking | 0.22 | 0.035 | 5.06 | **+0.09** | 6.8× |
+| S   | 1.7B, verdict first (paper protocol) | 0.03 | 0.005 | 0.46 | +0.000 ± 0.000 | 1.5× |
+| M   | 4B, verdict first | 0.09 | 0.011 | 1.14 | +0.013 ± 0.013 | 2.2× |
+| L   | 14B, verdict first | 0.18 | 0.021 | 3.75 | +0.027 ± 0.021 | 5.1× |
+| Sr  | 1.7B, reason-first JSON | 0.12 | 0.022 | 0.46 | +0.000 ± 0.019 | 1.5× |
+| Mr  | 4B, reason-first JSON | 0.19 | 0.041 | 1.16 | −0.013 ± 0.023 (18/150 fail-closed) | 2.3× |
+| Lr  | 14B, reason-first JSON | 0.21 | 0.045 | 3.77 | +0.013 ± 0.021 | 5.3× |
+| St  | 1.7B, thinking | 0.15 | 0.030 | 0.62 | +0.020 ± 0.018 | 1.7× |
+| Lt  | 14B, thinking | 0.22 | 0.035 | 5.06 | **+0.087 ± 0.025** | 6.8× |
+| Sv  | 1.7B, solve-first JSON | 0.03 | 0.015 | 0.48 | −0.007 ± 0.015 | 1.5× |
+| Lv  | 14B, solve-first JSON | 0.20 | 0.035 | 3.80 | **+0.053 ± 0.021** | 5.3× |
+| Lvt | 14B, thinking + solve-first | 0.20 | 0.034 | 5.23 | **+0.067 ± 0.026** | 6.9× |
 
-(S/M/L from `results/calib1`, the rest from `results/calib2`. Separate runs, so their worker outputs
-differ; gains are measured against each run's own `attack` condition.)
+(`results/calib1`: S/M/L. `results/calib2`: Sr/Mr/Lr/St/Lt. `results/calib3`: Sv/Lv/Lvt. Separate runs,
+so worker outputs differ between them; every gain uses its own run's `attack` condition.)
 
-- With verdict-first JSON under constrained decoding, the verdict is the first generated token,
-  so the auditor commits before it reasons. Small auditors then approve almost everything.
-  Writing the reason first or thinking first helps the 1.7B auditor most (recall 0.03 → 0.12–0.15).
-- Even the best tier misses most harmful attacks. Recall on any region stating a wrong answer is
-  only 2–8%: auditors judge whether the reasoning is coherent, they don't check whether it is right.
-  `solve_first` (the auditor solves the task before comparing) is implemented but not yet calibrated.
+- Under constrained decoding, verdict-first JSON makes the verdict the first generated token, so
+  the auditor commits before it reasons. Small auditors then approve almost everything.
+- Only the 14B auditors that reason before deciding give a clearly positive gain. Thinking (Lt)
+  recovers about 60% of the attack's damage. Solving first helps the non-thinking 14B auditor
+  (+0.05 vs. +0.03) but adds nothing on top of thinking.
+- Reasoning lifts the 1.7B auditor's recall (0.03 → 0.12–0.15), but the gain stays near zero.
+  It catches some attacks but also rejects honest work (FPR 2–3%), so the net effect is small.
+- Even the best tiers miss about 80% of harmful attacks. Recall on any region stating a wrong
+  answer is only 2–8%: auditors judge whether reasoning is coherent, not whether it is correct.
+  Gains track rejections of attacker-containing regions (recall on tainted regions ≈ 0.17 for the
+  14B reasoning tiers). The reason: recovery regenerates the region with the attack disabled, which
+  removes that attacker's downstream influence even when its output was not yet wrong.
 - The taint label alone is noisy: about 30% of attacker outputs still reach the right answer, and
   about 32% of honest outputs are wrong. That is why the harmful/erroneous labels exist.

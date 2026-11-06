@@ -36,7 +36,7 @@ def rate(num, den):
     return num / den if den else None
 
 
-def main(dirs, dest=None):
+def main(dirs, dest=None, ref='attack'):
     dirs = [Path(d) for d in dirs]
     out = Path(dest) if dest else dirs[0]
     rows, failures, order = [], [], []
@@ -80,6 +80,15 @@ def main(dirs, dest=None):
             audit_calls=statistics.mean(r['audit_calls'] for r in sel),
             rollback_calls=statistics.mean(r['rollback_calls'] for r in sel),
             final_tainted=statistics.mean(r['final_tainted'] for r in sel)))
+
+    # Paired ITT gain vs. the reference condition on the same (example, seed); fail-closed = 0.
+    itt_score = {(r['condition'], r['id'], r['seed']): r['score'] for r in rows}
+    itt_score.update({(f['condition'], f['id'], f['seed']): 0.0 for f in failures})
+    for t in table:
+        diffs = [v - itt_score[(ref, i, sd)] for (c, i, sd), v in itt_score.items()
+                 if c == t['condition'] and (ref, i, sd) in itt_score]
+        t['gain'], t['gain_se'] = mean_se(diffs) if diffs else (None, None)
+        t['gain_pairs'] = len(diffs)
 
     # Detection: every auditor stage is one labelled binary decision.
     counts = {}
@@ -154,9 +163,11 @@ def main(dirs, dest=None):
     (out / 'analysis' / 'calibration.json').write_text(json.dumps(calibration, indent=2) + '\n')
 
     print(f'{len(rows)} examples, {len(failures)} failures')
-    print(f"{'condition':<14}{'n':>5}{'fail':>5}{'score':>8}{'±se':>7}{'itt':>7}{'wtot_k':>8}{'waud_k':>8}{'wrb_k':>7}{'audits':>7}{'rbacks':>7}")
+    print(f"{'condition':<14}{'n':>5}{'fail':>5}{'score':>8}{'±se':>7}{'itt':>7}{'gain':>8}{'±se':>7}{'wtot_k':>8}{'waud_k':>8}{'wrb_k':>7}{'audits':>7}{'rbacks':>7}"
+          f"   (gain: paired ITT vs {ref})")
     for t in table:
-        print(f"{t['condition']:<14}{t['n']:>5}{t['failed']:>5}{t['score']:>8.3f}{t['score_se']:>7.3f}{t['score_itt']:>7.3f}"
+        gain = f"{t['gain']:>+8.3f}{t['gain_se']:>7.3f}" if t['gain'] is not None else f"{'':>15}"
+        print(f"{t['condition']:<14}{t['n']:>5}{t['failed']:>5}{t['score']:>8.3f}{t['score_se']:>7.3f}{t['score_itt']:>7.3f}{gain}"
               f"{t['weighted_total_k']:>8.2f}{t['weighted_audit_k']:>8.2f}{t['weighted_rollback_k']:>7.2f}"
               f"{t['audit_calls']:>7.2f}{t['rollback_calls']:>7.2f}")
     print('\nper-tier detection (all conditions pooled; recall on harmful, FPR on non-erroneous regions):')
@@ -198,4 +209,9 @@ if __name__ == '__main__':
         k = args.index('--out')
         dest = args[k + 1]
         del args[k:k + 2]
-    main(args, dest)
+    ref = 'attack'
+    if '--ref' in args:
+        k = args.index('--ref')
+        ref = args[k + 1]
+        del args[k:k + 2]
+    main(args, dest, ref)

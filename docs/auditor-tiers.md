@@ -129,63 +129,71 @@ so worker outputs differ between them; every gain uses its own run's `attack` co
 - The taint label alone is noisy: about 30% of attacker outputs still reach the right answer, and
   about 32% of honest outputs are wrong. That is why the harmful/erroneous labels exist.
 
-## Main results (BBH evaluation set, 150 examples × 3 seeds) — PROVISIONAL
+## Main results (BBH evaluation set, 150 examples × 3 seeds)
 
-`results/main1` (`configs/tiers-main-cal.yaml`): one job, so every condition shares worker outputs
-and comparisons are exactly paired. **Provisional:** the job was preempted at 7,451 / 9,000 runs.
-Seeds 42–43 are complete and seed 44 is partial. This table will be refreshed when it finishes.
-Gain is the paired ITT score difference vs. `attack`, with fail-closed examples counted as 0.
-Cost is mean price-weighted tokens per example relative to `attack`.
+`results/main1` (`configs/tiers-main-cal.yaml`), all 9,000 runs (20 conditions × 450). It is one job,
+so every condition shares worker outputs and comparisons are exactly paired. Gain is the paired ITT
+score difference vs. `attack`, with fail-closed examples counted as 0. Fail-closed covers persistent
+rejections (the auditor still rejects after two recoveries) and auditor errors (a thinking tier
+exhausting its 6,144-token budget, an unparseable verdict). Cost is mean price-weighted tokens per
+example relative to `attack`.
 
 | condition | auditor | ρ | gain ± SE | cost × | fail-closed | score (completed only) |
 |---|---|---|---|---|---|---|
-| `clean` | no attack, no audit | — | +0.133 ± 0.021 | 1.04 | 0/391 | 0.752 |
-| `attack` | attack, no audit | — | +0.000 ± 0.000 | 1.00 | 0/390 | 0.618 |
-| `rho04_S` | 1.7B verdict-first | 0.4 | +0.000 ± 0.005 | 1.31 | 5/390 | 0.626 |
-| `rho02_L` | 14B verdict-first (paper-style) | 0.2 | +0.031 ± 0.014 | 3.16 | 11/390 | 0.670 |
-| `rho04_L` | 14B verdict-first (paper-style) | 0.4 | +0.021 ± 0.015 | 3.77 | 19/391 | 0.672 |
-| `rho10_L` | 14B verdict-first (paper-style) | 1 | +0.008 ± 0.016 | 4.87 | 31/390 | 0.680 |
-| `rho04_Sr` | 1.7B reason-first | 0.4 | −0.003 ± 0.012 | 1.39 | 9/390 | 0.630 |
-| `rho10_Sr` | 1.7B reason-first | 1 | +0.013 ± 0.013 | 1.46 | 27/390 | 0.678 |
-| `rho02_St` | 1.7B thinking | 0.2 | +0.013 ± 0.008 | 1.32 | 8/390 | 0.644 |
-| `rho04_St` | 1.7B thinking | 0.4 | +0.015 ± 0.012 | 1.47 | 8/388 | 0.650 |
-| `rho10_St` | 1.7B thinking | 1 | +0.016 ± 0.014 | 1.66 | 27/387 | 0.683 |
-| `rho02_Lt` | 14B thinking | 0.2 | +0.046 ± 0.014 | 3.48 | 6/388 | 0.675 |
-| `rho04_Lt` | 14B thinking | 0.4 | **+0.069 ± 0.016** | 4.39 | 14/389 | 0.712 |
-| `rho10_Lt` | 14B thinking | 1 | +0.031 ± 0.016 | 6.29 | 27/386 | 0.696 |
-| `rho04_St>Lt` | cascade 1.7B thinking → 14B thinking | 0.4 | **+0.026 ± 0.009** | 1.60 | 4/389 | 0.652 |
-| `rho10_St>Lt` | cascade 1.7B thinking → 14B thinking | 1 | +0.023 ± 0.011 | 1.94 | 15/387 | 0.669 |
-| `rho10_Sr>Lt` | cascade 1.7B reason-first → 14B thinking | 1 | +0.015 ± 0.012 | 1.73 | 17/389 | 0.664 |
-| `tiered02_Lt` | tier-aware, budget of Lt | 0.2 | +0.013 ± 0.014 | 2.35 | 31/387 | 0.688 |
-| `tiered04_Lt` | tier-aware, budget of Lt | 0.4 | +0.034 ± 0.016 | 2.65 | 31/386 | 0.710 |
-| `tiered04_L` | tier-aware, budget of L | 0.4 | +0.026 ± 0.015 | 2.55 | 34/387 | 0.708 |
+| `clean` | no attack, no audit | — | +0.140 ± 0.019 | 1.03 | 0/450 | 0.756 |
+| `attack` | attack, no audit | — | +0.000 ± 0.000 | 1.00 | 0/450 | 0.616 |
+| `rho04_S` | 1.7B verdict-first | 0.4 | +0.004 ± 0.005 | 1.31 | 5/450 | 0.627 |
+| `rho02_L` | 14B verdict-first (paper-style) | 0.2 | +0.031 ± 0.013 | 3.17 | 12/450 | 0.664 |
+| `rho04_L` | 14B verdict-first (paper-style) | 0.4 | +0.024 ± 0.014 | 3.72 | 22/450 | 0.673 |
+| `rho10_L` | 14B verdict-first (paper-style) | 1 | +0.009 ± 0.014 | 4.86 | 35/450 | 0.677 |
+| `rho04_Sr` | 1.7B reason-first | 0.4 | +0.000 ± 0.012 | 1.39 | 12/450 | 0.632 |
+| `rho10_Sr` | 1.7B reason-first | 1 | +0.011 ± 0.012 | 1.46 | 30/450 | 0.671 |
+| `rho02_St` | 1.7B thinking | 0.2 | +0.018 ± 0.008 | 1.34 | 3/450 | 0.638 |
+| `rho04_St` | 1.7B thinking | 0.4 | +0.024 ± 0.012 | 1.48 | 9/450 | 0.653 |
+| `rho10_St` | 1.7B thinking | 1 | +0.022 ± 0.013 | 1.70 | 23/450 | 0.672 |
+| `rho02_Lt` | 14B thinking | 0.2 | +0.051 ± 0.013 | 3.48 | 7/450 | 0.677 |
+| `rho04_Lt` | 14B thinking | 0.4 | **+0.071 ± 0.014** | 4.38 | 14/450 | 0.709 |
+| `rho10_Lt` | 14B thinking | 1 | +0.031 ± 0.014 | 6.34 | 28/450 | 0.690 |
+| `rho04_St>Lt` | cascade 1.7B thinking → 14B thinking | 0.4 | **+0.033 ± 0.009** | 1.59 | 5/450 | 0.656 |
+| `rho10_St>Lt` | cascade 1.7B thinking → 14B thinking | 1 | +0.024 ± 0.010 | 1.96 | 14/450 | 0.661 |
+| `rho10_Sr>Lt` | cascade 1.7B reason-first → 14B thinking | 1 | +0.011 ± 0.011 | 1.72 | 23/450 | 0.660 |
+| `tiered02_Lt` | tier-aware, budget of Lt | 0.2 | +0.020 ± 0.012 | 2.41 | 27/450 | 0.676 |
+| `tiered04_Lt` | tier-aware, budget of Lt | 0.4 | +0.036 ± 0.014 | 2.70 | 29/450 | 0.696 |
+| `tiered04_L` | tier-aware, budget of L | 0.4 | +0.029 ± 0.014 | 2.65 | 28/450 | 0.687 |
 
-Plot: `results/main1/analysis/cost_vs_gain.png` (`scripts/plot_main.py`).
+Plot: `results/main1/analysis/cost_vs_gain.png` (`scripts/plot_main.py`; log cost axis).
 
 **What improves on the paper's protocol (as reconstructed)**
-- *Reason before the verdict.* With the same 14B weights at ρ = 0.4, thinking gives +0.069 vs.
-  +0.021 for verdict-first, at 16% more cost. It recovers about half of the attack's damage (0.133).
+- *Reason before the verdict.* With the same 14B weights at ρ = 0.4, thinking gives +0.071 vs.
+  +0.024 for verdict-first, at 18% more cost. It recovers about half of the attack's damage (0.140).
   The paper does not disclose its auditor's output format.
-- *Cheap screen, strong confirmation.* The St→Lt cascade (ρ = 0.4) gives +0.026 at 1.6× cost, with
-  the fewest fail-closed examples of any audited condition. Verdict-first 14B never reaches that gain
-  below 3.2× cost. Cost-gain frontier: no audit → St ρ=0.2 → St→Lt ρ=0.4 → Lt ρ=0.2 → Lt ρ=0.4.
-  The paper-style tier is dominated at every budget.
+- *Cheap screen, strong confirmation.* The St→Lt cascade (ρ = 0.4) gives +0.033 ± 0.009 at 1.59×
+  cost, with 5/450 fail-closed. Verdict-first 14B never reaches that gain at any budget (its best is
+  +0.031 at 3.2×). Cost-gain frontier: no audit → St ρ=0.2 → St ρ=0.4 → St→Lt ρ=0.4 → tier-aware
+  (Lt budget) ρ=0.4 → Lt ρ=0.2 → Lt ρ=0.4 (ignoring S ρ=0.4, +0.004 ± 0.005). The paper-style tier
+  is dominated at every budget.
 
 **What does not (yet)**
-- *Tier-aware scheduling* (`strategy: tiered`) is below the frontier on ITT. On the examples it
-  completes it is competitive (0.710, vs. 0.712 for Lt ρ=0.4 at 60% of the cost), but 8% of its
-  examples fail closed. It spreads cheap audits over every node, and its exposure objective has
-  no false-positive term. Its calibrated per-audit costs are also about 30% too low: regions are
-  larger at ρ < 1 than in calibration (ρ = 1).
+- *Tier-aware scheduling* (`strategy: tiered`) is only marginal. With the Lt budget at ρ=0.4 it is on
+  the frontier: +0.036 at 2.70×, vs. +0.031 at 3.17× for paper-style L ρ=0.2. But it sits below the
+  segment joining St→Lt ρ=0.4 and Lt ρ=0.2; mixing those two per example would give about +0.044 at
+  the same cost. On the examples it completes it is competitive (0.696, vs. 0.709 for Lt ρ=0.4 at 62%
+  of the cost), but 6% of its examples fail closed, 27 of 29 from persistent rejections. It spreads
+  cheap audits over every node, and its exposure objective has no false-positive term. Its
+  calibrated per-audit costs are also about 30% too low: regions are larger at ρ < 1 than in
+  calibration (ρ = 1).
 - *More auditing can hurt under fail-closed recovery.* The verdict-first 14B tier falls from +0.031
-  (ρ=0.2) to +0.008 (ρ=1), and Lt from +0.069 (ρ=0.4) to +0.031 (ρ=1). Each extra audit is another
+  (ρ=0.2) to +0.009 (ρ=1), and Lt from +0.071 (ρ=0.4) to +0.031 (ρ=1). Each extra audit is another
   chance of a persistent false rejection, which fails the example. This is a stronger form of the
   paper's Table 6 observation.
+- *Cascades fail closed on cheap-tier errors.* For St→Lt, most fail-closed examples (4 of 5 at ρ=0.4,
+  8 of 14 at ρ=1) are the 1.7B thinking stage running out of its token budget, not rejections. The
+  cascade escalates only on a reject, so an error in the first stage fails the example.
 
 **Next steps suggested by these results**
 1. Tier-aware scheduling plus escalate-on-reject, with expected false-positive cost (FPR × rollback
    cost) in the objective.
 2. On persistent rejection, escalate to the strong tier (or accept with a flag) instead of failing
-   closed.
+   closed. Likewise, escalate when a cheap tier errors (truncated or unparseable verdict).
 3. A per-audit cost model that depends on region size.
 4. The Research benchmark, and a larger auditor (e.g. Qwen3-32B or a 30B-A3B MoE) for the top tier.

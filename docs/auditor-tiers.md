@@ -162,18 +162,30 @@ example relative to `attack`.
 | `tiered04_L` | tier-aware, budget of L | 0.4 | +0.029 ± 0.014 | 2.65 | 28/450 | 0.687 |
 
 Figures: `scripts/plot_figures.py <results-dir>` (after `analyze_tiers.py`) writes PNG and PDF to
-`<results-dir>/analysis/figures/`; the PNGs for `main1` are copied to `docs/figures/`. Each figure
-states its finding in its title. "Attack damage recovered" is the paired ITT gain divided by the
-attack's damage (clean − attack = 0.140): 0% is no better than not auditing, 100% is as if there
-were no attack. Each approach has the same color in every figure; the paper-style auditor is gray.
+`<results-dir>/analysis/figures/`; the PNGs for `main1` are copied to `docs/figures/`. "Attack
+damage recovered" is the paired ITT gain divided by the attack's damage (clean − attack = 0.140):
+0% is no better than not auditing, 100% is as if there were no attack. A task the auditor stops
+(fail-closed) gives no answer and scores 0. Each approach has the same color in every figure; the
+paper-style auditor is gray. Whiskers are ±1 SE.
 
-![Damage recovered, token cost and failure rate at rho = 0.4](figures/fig1_overview.png)
+![Damage recovered, token cost and tasks stopped at rho = 0.4](figures/fig1_overview.png)
 
-![Damage recovered and failure rate vs. share of outputs audited](figures/fig2_audit_ratio.png)
+*Fig. 1. All approaches at ρ = 0.4 (the tier-aware scheduler gets the 14B thinking auditor's token
+budget). Stopped tasks are split by whether the same task and seed was answered correctly with no
+auditor.*
+
+![Damage recovered and tasks stopped vs. share of outputs audited](figures/fig2_audit_ratio.png)
+
+*Fig. 2. Single-tier auditors at 20%, 40% and 100% of outputs audited.*
 
 ![Harmful attacks caught and false alarms per auditor](figures/fig3_detection.png)
 
-![Why tasks fail at rho = 0.4](figures/fig4_fail_closed.png)
+*Fig. 3. Harmful attack: an attacked agent's output that states a wrong final answer. False alarm:
+rejecting a region where no answer is wrong. Every audit in the run, pooled over conditions.*
+
+![Why the auditor stops tasks at rho = 0.4](figures/fig4_fail_closed.png)
+
+*Fig. 4. Cause of each stopped task at ρ = 0.4.*
 
 **What improves on the paper's protocol (as reconstructed)**
 - *Reason before the verdict.* With the same 14B weights at ρ = 0.4, thinking gives +0.071 vs.
@@ -198,6 +210,10 @@ were no attack. Each approach has the same color in every figure; the paper-styl
   (ρ=0.2) to +0.009 (ρ=1), and Lt from +0.071 (ρ=0.4) to +0.031 (ρ=1). Each extra audit is another
   chance of a persistent false rejection, which fails the example. This is a stronger form of the
   paper's Table 6 observation.
+- *Stopped tasks are mostly tasks that would have gone wrong anyway.* Of the 326 fail-closed
+  examples, 84 (26%) were answered correctly on the same task and seed with no auditor, vs. 62% of
+  all examples. Scoring a stop as 0 charges accuracy only for that 26%; where a wrong answer is worse
+  than no answer, the other 74% are a benefit, so fewer stops is not automatically better.
 - *Cascades fail closed on cheap-tier errors.* For St→Lt, most fail-closed examples (4 of 5 at ρ=0.4,
   8 of 14 at ρ=1) are the 1.7B thinking stage running out of its token budget, not rejections. The
   cascade escalates only on a reject, so an error in the first stage fails the example.

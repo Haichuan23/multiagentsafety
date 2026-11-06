@@ -3,19 +3,24 @@
     python scripts/plot_figures.py <results-dir>
 
 Writes <results-dir>/analysis/figures/fig{1..4}_*.{png,pdf}. Each figure answers one question:
-  1 overview     at one audit budget (rho = 0.4): damage recovered, cost, tasks failed
+  1 overview     at one audit budget (rho = 0.4): damage recovered, cost, tasks stopped
   2 audit_ratio  what happens as more outputs are audited
   3 detection    how often each auditor catches harmful attacks vs. flags honest work
-  4 fail_closed  why tasks fail at rho = 0.4
+  4 fail_closed  why the auditor stops tasks at rho = 0.4
 "Attack damage recovered" = paired ITT gain over the attacked, unaudited run divided by the
 attack's damage (clean - attacked): 0% = no better than not auditing, 100% = as if no attack.
+A stopped (fail-closed) task gives no answer and scores 0; figure 1 splits stopped tasks by
+whether the same task and seed was answered correctly with no auditor at all.
 Each approach keeps one color in every figure; the paper-style auditor is the gray baseline.
 """
 import json
 from pathlib import Path
+import re
 import sys
 import matplotlib
 matplotlib.use('Agg')
+from matplotlib.colors import to_rgba
+from matplotlib.patches import Patch
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter
 import pandas as pd
@@ -36,6 +41,8 @@ COLOR = {c: color for c, _, color in APPROACHES}
 CAUSES = [('rejected', 'still rejected after 2 clean retries', '#52514e'),
           ('budget', 'auditor ran out of thinking tokens', '#9c9b93'),
           ('parse', "auditor's verdict unreadable", '#d6d5ce')]
+LIGHT = 0.35  # alpha of the "would have been wrong anyway" share of stopped tasks
+STOPPED = 'tasks stopped by the auditor\n(no answer given)'
 pct = FuncFormatter(lambda v, _: f'{v:g}%')
 
 
@@ -46,14 +53,6 @@ def style():
         'xtick.color': MUTED, 'ytick.color': TEXT, 'axes.grid': True, 'grid.color': '#e6e5df',
         'axes.spines.top': False, 'axes.spines.right': False, 'legend.frameon': False,
         'font.family': 'DejaVu Sans'})
-
-
-def headline(fig, title, subtitle, top):
-    """Takeaway title and a plain-language subtitle above the panels (top = panel area height)."""
-    fig.text(0.01, 0.99, title, ha='left', va='top', fontsize=13, weight='bold', color=TEXT)
-    fig.text(0.01, 0.99 - 0.33 / fig.get_figheight(), subtitle, ha='left', va='top', fontsize=9.5,
-             color=MUTED, linespacing=1.4)
-    fig.tight_layout(rect=(0, 0, 1, top))
 
 
 def save(fig, out, name):
@@ -80,27 +79,39 @@ def bars(ax, values, errors, colors, fmt):
     ax.tick_params(axis='y', length=0)
 
 
-def fig_overview(df, damage, out):
-    d = df.set_index('condition').loc[[c for c, *_ in APPROACHES]]
-    p = d['failed'] / d['total']
-    colors = [COLOR[c] for c in d.index]
-    fig, axes = plt.subplots(1, 3, figsize=(12, 4.4), sharey=True, gridspec_kw=dict(width_ratios=[1.25, 1, 1]))
+def fig_overview(df, failures, damage, out):
+    conds = [c for c, *_ in APPROACHES]
+    d = df.set_index('condition').loc[conds]
+    colors = [COLOR[c] for c in conds]
+    fig, axes = plt.subplots(1, 3, figsize=(12, 3.8), sharey=True, gridspec_kw=dict(width_ratios=[1.25, 1, 1]))
     bars(axes[0], 100 * d['gain'] / damage, 100 * d['gain_se'] / damage, colors, lambda v: f'{v:.0f}%')
     bars(axes[1], d['cost'], None, colors, lambda v: f'{v:.1f}×')
-    bars(axes[2], 100 * p, 100 * (p * (1 - p) / d['total']) ** 0.5, colors, lambda v: f'{v:.1f}%')
+    # Stopped tasks, split: would the same task and seed have been answered correctly with no auditor?
+    ax = axes[2]
+    right = failures[failures['right_unaudited']].groupby('condition').size().reindex(conds, fill_value=0)
+    stopped = failures.groupby('condition').size().reindex(conds, fill_value=0)
+    lost, wrong = 100 * right / d['total'], 100 * (stopped - right) / d['total']
+    y = range(len(conds))
+    ax.barh(y, lost, color=colors, height=0.6, zorder=2)
+    ax.barh(y, wrong, left=lost, color=[to_rgba(c, LIGHT) for c in colors], height=0.6, zorder=2)
+    for i, c in enumerate(conds):
+        ax.annotate(f'{lost[c] + wrong[c]:.1f}%', (lost[c] + wrong[c], i), textcoords='offset points',
+                    xytext=(6, 0), va='center', fontsize=9.5, color=TEXT)
+    ax.set_xlim(0, (lost + wrong).max() * 1.3)
+    ax.grid(axis='y', visible=False)
+    ax.tick_params(axis='y', length=0)
+    ax.legend(handles=[Patch(color=MUTED, label='would have been right with no auditor'),
+                       Patch(color=to_rgba(MUTED, LIGHT), label='would have been wrong anyway')],
+              loc='upper left', bbox_to_anchor=(0, -0.13), fontsize=8.5)
     axes[0].set_title('attack damage recovered\n(higher is better)', loc='left', fontsize=10.5)
     axes[1].set_title('token cost, × no auditor\n(lower is better)', loc='left', fontsize=10.5)
-    axes[2].set_title('tasks that fail\n(lower is better)', loc='left', fontsize=10.5)
+    axes[2].set_title(STOPPED, loc='left', fontsize=10.5)
     axes[0].xaxis.set_major_formatter(pct)
     axes[2].xaxis.set_major_formatter(pct)
     axes[1].xaxis.set_major_formatter(FuncFormatter(lambda v, _: f'{v:g}×'))
-    axes[0].set_yticks(range(len(d)), [LABEL[c] for c in d.index])
+    axes[0].set_yticks(range(len(conds)), [LABEL[c] for c in conds])
     axes[0].invert_yaxis()
-    headline(fig, 'Auditors that reason before judging recover more of the attack’s damage per token',
-             'Every auditor checks 40% of agent outputs (ρ = 0.4; the tier-aware scheduler gets the token budget '
-             f'of the 14B thinking auditor). Attack damage = {100 * damage:.0f} accuracy points.\n'
-             '100% recovered = as good as no attack; 0% = no better than not auditing. '
-             'BBH, 150 tasks × 3 seeds, paired; whiskers ±1 SE.', top=0.81)
+    fig.tight_layout()
     save(fig, out, 'fig1_overview')
 
 
@@ -115,9 +126,8 @@ def fig_audit_ratio(df, damage, out):
                              failed_se=100 * (p * (1 - p) / x['total']) ** 0.5))
     d = pd.DataFrame(rows)
     palette = {LABEL[f'rho04_{f}']: COLOR[f'rho04_{f}'] for f in ('L', 'Lt', 'St')}
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4.6))
-    panels = [('recovered', 'attack damage recovered\n(higher is better)'),
-              ('failed', 'tasks that fail\n(lower is better)')]
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
+    panels = [('recovered', 'attack damage recovered\n(higher is better)'), ('failed', STOPPED)]
     for ax, (col, title) in zip(axes, panels):
         sns.lineplot(data=d, x='rho', y=col, hue='auditor', palette=palette, hue_order=list(palette),
                      marker='o', ms=8, mec=SURFACE, mew=1.2, lw=2.2, ax=ax, legend=ax is axes[0], zorder=3)
@@ -135,10 +145,7 @@ def fig_audit_ratio(df, damage, out):
     handles, labels = axes[0].get_legend_handles_labels()
     axes[0].get_legend().remove()
     fig.legend(handles, labels, loc='upper center', ncol=3, fontsize=9.5, bbox_to_anchor=(0.5, 0.0))
-    headline(fig, 'Auditing more outputs is not always better',
-             'Each extra audit is another chance of a false alarm, and a task whose output is still rejected after '
-             'two clean retries fails.\nPast 40% of outputs (20% for the paper-style auditor), the extra failures '
-             'outweigh the extra attacks caught. Whiskers ±1 SE.', top=0.82)
+    fig.tight_layout()
     save(fig, out, 'fig2_audit_ratio')
 
 
@@ -158,7 +165,7 @@ def fig_detection(det, out):
         alarms.append(100 * e['fpr'])
         alarms_se.append(100 * (e['fpr'] * (1 - e['fpr']) / n_neg) ** 0.5)
     colors = [c for *_, c in auditors]
-    fig, axes = plt.subplots(1, 2, figsize=(11, 3.9), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(11, 3.3), sharey=True)
     bars(axes[0], caught, caught_se, colors, lambda v: f'{v:.0f}%')
     bars(axes[1], alarms, alarms_se, colors, lambda v: f'{v:.1f}%')
     axes[0].set_title('harmful attacks caught\n(higher is better)', loc='left', fontsize=10.5)
@@ -167,10 +174,7 @@ def fig_detection(det, out):
         ax.xaxis.set_major_formatter(pct)
     axes[0].set_yticks(range(len(auditors)), [label for _, label, _ in auditors])
     axes[0].invert_yaxis()
-    headline(fig, 'Even the best auditor catches fewer than a third of harmful attacks',
-             'Harmful attack: an attacked agent’s output that states a wrong final answer. False alarm: rejecting '
-             'a region where no answer is wrong.\nEvery audit in the run, pooled over conditions; whiskers ±1 SE.',
-             top=0.79)
+    fig.tight_layout()
     save(fig, out, 'fig3_detection')
 
 
@@ -188,7 +192,7 @@ def fig_fail_closed(df, failures, out):
     counts = counts.reindex(columns=[k for k, *_ in CAUSES], fill_value=0)
     total = df.set_index('condition').loc[conds, 'total']
     share = counts.div(total, axis=0) * 100
-    fig, ax = plt.subplots(figsize=(11, 3.9))
+    fig, ax = plt.subplots(figsize=(11, 3.2))
     left = pd.Series(0.0, index=conds)
     for key, label, color in CAUSES:
         ax.barh(range(len(conds)), share[key], left=left, color=color, height=0.6, label=label,
@@ -203,13 +207,21 @@ def fig_fail_closed(df, failures, out):
     ax.grid(axis='y', visible=False)
     ax.set_xlim(0, left.max() * 1.25)
     ax.xaxis.set_major_formatter(pct)
-    ax.set_xlabel('tasks that fail')
+    ax.set_xlabel('tasks stopped by the auditor (no answer given)')
     ax.legend(loc='upper center', bbox_to_anchor=(0.4, -0.3), ncol=3, fontsize=9.5)
-    headline(fig, 'Why tasks fail (ρ = 0.4)',
-             'Most failures are outputs the auditor keeps rejecting even after they are regenerated without the '
-             'attacker.\nThe cascade’s few failures come mostly from the 1.7B auditor running out of thinking '
-             'tokens; escalating those to the 14B auditor would remove them.', top=0.8)
+    fig.tight_layout()
     save(fig, out, 'fig4_fail_closed')
+
+
+def unaudited_scores(results):
+    """Score of every (id, seed) in the attacked run with no auditor; reads only `attack` examples."""
+    scores = {}
+    for p in (results / 'examples').glob('*.json'):
+        text = p.read_text()
+        if re.search(r'"condition":\s*"attack"', text[:2000]):
+            r = json.loads(text)
+            scores[(r['id'], r['seed'])] = r['score']
+    return scores
 
 
 def main(results):
@@ -222,11 +234,13 @@ def main(results):
     df['total'] = df['n'] + df['failed']
     damage = df.loc[df['condition'] == 'clean', 'gain'].iloc[0]  # clean - attack, paired
     det = pd.read_csv(analysis / 'detection.csv')
-    failures = pd.DataFrame([dict(condition=f['condition'], cause=cause(f['error']))
+    unaudited = unaudited_scores(results)
+    failures = pd.DataFrame([dict(condition=f['condition'], cause=cause(f['error']),
+                                  right_unaudited=unaudited.get((f['id'], f['seed'])) == 1)
                              for f in (json.loads(p.read_text()) for p in sorted((results / 'failures').glob('*.json')))],
-                            columns=['condition', 'cause'])
+                            columns=['condition', 'cause', 'right_unaudited'])
     style()
-    fig_overview(df, damage, out)
+    fig_overview(df, failures, damage, out)
     fig_audit_ratio(df, damage, out)
     fig_detection(det, out)
     fig_fail_closed(df, failures, out)

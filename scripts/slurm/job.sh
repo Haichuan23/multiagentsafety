@@ -20,8 +20,11 @@ mkdir -p "$LOGS" "$BASE/results"
 set +u; source ~/miniconda3/etc/profile.d/conda.sh; conda activate "$BASE/env"; set -u
 export PYTHONUNBUFFERED=1 TOKENIZERS_PARALLELISM=false
 export HF_HOME=/n/lab_storage/ydu_lab/alaprevo/hf_cache HF_HUB_OFFLINE=1
-export VLLM_CACHE_ROOT=$BASE/cache/vllm TRITON_CACHE_DIR=$BASE/cache/triton \
-       TORCHINDUCTOR_CACHE_DIR=$BASE/cache/inductor XDG_CACHE_HOME=$BASE/cache/xdg \
+# Compile caches are node-local and per job: concurrent jobs compiling the same model into a
+# shared NFS cache race and die with "Stale file handle".
+LOCAL=${TMPDIR:-/tmp}/bra-${SLURM_JOB_ID:-$$}; mkdir -p "$LOCAL"
+export VLLM_CACHE_ROOT=$LOCAL/vllm TRITON_CACHE_DIR=$LOCAL/triton \
+       TORCHINDUCTOR_CACHE_DIR=$LOCAL/inductor XDG_CACHE_HOME=$LOCAL/xdg \
        VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 VLLM_USE_FLASHINFER_SAMPLER=0
 echo "=== $(date) job=${SLURM_JOB_ID:-local} restart=${SLURM_RESTART_COUNT:-0} host=$(hostname) plan=$PLAN config=$CONFIG out=$NAME"
 nvidia-smi --query-gpu=index,name,memory.total,compute_mode --format=csv,noheader || true

@@ -106,6 +106,11 @@ def main(dirs, dest=None):
                 region = {n['id']: n['output'] for n in json.loads(events[k]['messages'][-1]['content'])['region']}
                 labels['harmful'] = any(wrong(region[u], target) for u in a['tainted'])
                 labels['erroneous'] = any(wrong(o, target) for o in region.values())
+            final_node = max(n['id'] for n in r['graph']['nodes'])
+            for label, positive in list(labels.items()):
+                # Audits of the final answer decide the task score, so report them separately.
+                if a['endpoint'] == final_node:
+                    labels[f'{label}@final'] = positive
             for label, positive in labels.items():
                 for cond in (r['condition'], '*'):
                     add((cond, st['tier'], label), positive, not st['safe'])
@@ -136,6 +141,8 @@ def main(dirs, dest=None):
                                  recall_tainted=t['recall'],
                                  recall_erroneous=e['recall'] if e else None,
                                  label='harmful' if h else 'tainted',
+                                 recall_erroneous_final=(pooled.get((tier, 'erroneous@final')) or {}).get('recall'),
+                                 fpr_final=(pooled.get((tier, 'erroneous@final')) or {}).get('fpr'),
                                  cost_per_audit_k=statistics.mean(spent[tier]) if spent.get(tier) else None)
 
     for name, data in [('conditions', table), ('detection', detection)]:
@@ -157,7 +164,8 @@ def main(dirs, dest=None):
     for tier, c in calibration.items():
         print(f"  {tier}: recall={fmt(c['recall'])} (n+={c['positives']})  fpr={fmt(c['fpr'])} (n-={c['negatives']})"
               f"  recall_tainted={fmt(c['recall_tainted'])}  recall_erroneous={fmt(c['recall_erroneous'])}"
-              f"  cost/audit={fmt(c['cost_per_audit_k'])}K")
+              f"  cost/audit={fmt(c['cost_per_audit_k'])}K"
+              f"\n      final-answer audits: recall_erroneous={fmt(c['recall_erroneous_final'])}  fpr={fmt(c['fpr_final'])}")
 
     try:
         import matplotlib

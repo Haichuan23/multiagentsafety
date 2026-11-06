@@ -42,25 +42,33 @@ PIDS=()
 healthy() { python -c "import sys, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{sys.argv[1]}/health', timeout=5)" "$1" 2>/dev/null; }
 cleanup() { for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null || true; done; wait 2>/dev/null || true; }
 trap cleanup EXIT
+wait_ready() {  # name port pid
+  for _ in $(seq 1 360); do
+    healthy "$2" && { echo "--- $1 ready ($(date +%T))"; return 0; }
+    kill -0 "$3" 2>/dev/null || { echo "server $1 died:"; tail -40 "$LOGS/$1.log"; exit 1; }
+    sleep 5
+  done
+  echo "server $1 not ready"; tail -40 "$LOGS/$1.log"; exit 1
+}
+# Servers on different GPUs start in parallel; a server sharing a GPU waits for the previous one
+# there (concurrent startup on one GPU misreads free memory).
+declare -A SLOT_BUSY
+NAMES=(); PORTS=()
 i=0
 while read -r name model slot util maxlen rest; do
   [[ -z "$name" || "$name" == \#* ]] && continue
   port=$((PORT_BASE + i)); i=$((i + 1))
   export "BRA_PORT_${name}=$port"
+  if [ -n "${SLOT_BUSY[$slot]:-}" ]; then wait_ready ${SLOT_BUSY[$slot]}; fi
   echo "--- serve $name=$model gpu=${DEVICES[$slot]} util=$util len=$maxlen port=$port"
   CUDA_VISIBLE_DEVICES=${DEVICES[$slot]} vllm serve "$model" --served-model-name "$model" \
     --host 127.0.0.1 --port "$port" --gpu-memory-utilization "$util" --max-model-len "$maxlen" \
     --dtype bfloat16 --seed 0 $rest > "$LOGS/$name.log" 2>&1 &
-  PIDS+=($!)
-  # Start servers one at a time: concurrent startup on a shared GPU misreads free memory.
-  for _ in $(seq 1 240); do
-    healthy "$port" && break
-    kill -0 "${PIDS[-1]}" 2>/dev/null || { echo "server $name died:"; tail -40 "$LOGS/$name.log"; exit 1; }
-    sleep 5
-  done
-  healthy "$port" || { echo "server $name not ready"; tail -40 "$LOGS/$name.log"; exit 1; }
-  echo "--- $name ready ($(date +%T))"
+  PIDS+=($!); NAMES+=("$name"); PORTS+=("$port")
+  SLOT_BUSY[$slot]="$name $port $!"
 done < "$CODE/scripts/slurm/plans/$PLAN.txt"
+for k in "${!NAMES[@]}"; do wait_ready "${NAMES[$k]}" "${PORTS[$k]}" "${PIDS[$k]}"; done
+echo "--- all servers ready ($(date +%T))"
 
 cd "$CODE"
 export PYTHONPATH=$CODE/src   # the snapshot, not the editable install

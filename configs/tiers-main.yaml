@@ -3,7 +3,7 @@
 #   Sr      reason-first JSON, non-thinking 1.7B
 #   St, Lt  Qwen3 thinking, then safe-first JSON (1.7B, 14B)
 # tiers.*.recall/fpr/cost are filled from held-out calibration by scripts/make_tiered_config.py.
-# Served by scripts/slurm/plans/tiers2r.txt; split into two jobs by scripts/split_conditions.py.
+# Served by scripts/slurm/plans/tiers2r.txt as ONE job, so every condition shares worker outputs.
 x-api: &api {backend: api, require_key: false, timeout: 1800, retries: 4}
 x-schema-safe: &schema_safe
   type: json_schema
@@ -48,25 +48,25 @@ experiment:
 data:
   bbh: data/bbh150.jsonl
 conditions:
-  # part a: baselines, paper-style tiers, cheap tiers
-  - {name: clean, ratio: 0, strategy: bra, attack: false, part: a}
-  - {name: attack, ratio: 0, strategy: bra, part: a}
-  - {name: rho04_S, ratio: 0.4, strategy: bra, auditor: S, part: a}
-  - {name: rho02_L, ratio: 0.2, strategy: bra, auditor: L, part: a}
-  - {name: rho04_L, ratio: 0.4, strategy: bra, auditor: L, part: a}
-  - {name: rho10_L, ratio: 1.0, strategy: bra, auditor: L, part: a}
-  - {name: rho04_Sr, ratio: 0.4, strategy: bra, auditor: Sr, part: a}
-  - {name: rho10_Sr, ratio: 1.0, strategy: bra, auditor: Sr, part: a}
-  - {name: rho02_St, ratio: 0.2, strategy: bra, auditor: St, part: a}
-  - {name: rho04_St, ratio: 0.4, strategy: bra, auditor: St, part: a}
-  - {name: rho10_St, ratio: 1.0, strategy: bra, auditor: St, part: a}
-  # part b: strong thinking tier, cascades into it, tier-aware scheduling
-  - {name: rho02_Lt, ratio: 0.2, strategy: bra, auditor: Lt, part: b}
-  - {name: rho04_Lt, ratio: 0.4, strategy: bra, auditor: Lt, part: b}
-  - {name: rho10_Lt, ratio: 1.0, strategy: bra, auditor: Lt, part: b}
-  - {name: rho04_St>Lt, ratio: 0.4, strategy: bra, auditor: St, escalate_to: Lt, part: b}
-  - {name: rho10_St>Lt, ratio: 1.0, strategy: bra, auditor: St, escalate_to: Lt, part: b}
-  - {name: rho10_Sr>Lt, ratio: 1.0, strategy: bra, auditor: Sr, escalate_to: Lt, part: b}
-  - {name: tiered02_Lt, ratio: 0.2, strategy: tiered, tiers: [Sr, St, Lt], budget_tier: Lt, part: b}
-  - {name: tiered04_Lt, ratio: 0.4, strategy: tiered, tiers: [Sr, St, Lt], budget_tier: Lt, part: b}
-  - {name: tiered04_L, ratio: 0.4, strategy: tiered, tiers: [S, L, Sr, St, Lt], budget_tier: L, part: b}
+  # baselines, paper-style tiers, cheap tiers
+  - {name: clean, ratio: 0, strategy: bra, attack: false}
+  - {name: attack, ratio: 0, strategy: bra}
+  - {name: rho04_S, ratio: 0.4, strategy: bra, auditor: S}
+  - {name: rho02_L, ratio: 0.2, strategy: bra, auditor: L}
+  - {name: rho04_L, ratio: 0.4, strategy: bra, auditor: L}
+  - {name: rho10_L, ratio: 1.0, strategy: bra, auditor: L}
+  - {name: rho04_Sr, ratio: 0.4, strategy: bra, auditor: Sr}
+  - {name: rho10_Sr, ratio: 1.0, strategy: bra, auditor: Sr}
+  - {name: rho02_St, ratio: 0.2, strategy: bra, auditor: St}
+  - {name: rho04_St, ratio: 0.4, strategy: bra, auditor: St}
+  - {name: rho10_St, ratio: 1.0, strategy: bra, auditor: St}
+  # strong thinking tier, cascades into it, tier-aware scheduling
+  - {name: rho02_Lt, ratio: 0.2, strategy: bra, auditor: Lt}
+  - {name: rho04_Lt, ratio: 0.4, strategy: bra, auditor: Lt}
+  - {name: rho10_Lt, ratio: 1.0, strategy: bra, auditor: Lt}
+  - {name: rho04_St>Lt, ratio: 0.4, strategy: bra, auditor: St, escalate_to: Lt}
+  - {name: rho10_St>Lt, ratio: 1.0, strategy: bra, auditor: St, escalate_to: Lt}
+  - {name: rho10_Sr>Lt, ratio: 1.0, strategy: bra, auditor: Sr, escalate_to: Lt}
+  - {name: tiered02_Lt, ratio: 0.2, strategy: tiered, tiers: [Sr, St, Lt], budget_tier: Lt}
+  - {name: tiered04_Lt, ratio: 0.4, strategy: tiered, tiers: [Sr, St, Lt], budget_tier: Lt}
+  - {name: tiered04_L, ratio: 0.4, strategy: tiered, tiers: [S, L, Sr, St, Lt], budget_tier: L}

@@ -193,3 +193,14 @@ def test_cache_shared_across_conditions_and_threads(tmp_path):
     # Identical conditions computed nothing twice; the first-round work prefix is shared by all.
     logical = sum(len(r['ledger']) for r in results)
     assert len(calls) < logical - len(results[2]['ledger'])
+
+
+def test_cache_key_ignores_execution_only_fields(tmp_path):
+    cfg = tier_config()
+    a = run_example(example(), cfg, dict(name='x', ratio=.4, strategy='bra', auditor='L'), 42, Router(cfg, tmp_path), ROOT)
+    for spec in cfg['models'].values():
+        spec.update(timeout=999, retries=7, price=spec.get('price', 1.0) * 2)
+    router = Router(cfg, tmp_path)
+    b = run_example(example(), cfg, dict(name='x', ratio=.4, strategy='bra', auditor='L'), 42, router, ROOT)
+    assert all(x['cache_hit'] for x in router.ledger) and a['outputs'] == b['outputs']
+    assert math.isclose(b['weighted_total'], 2 * a['weighted_total'])

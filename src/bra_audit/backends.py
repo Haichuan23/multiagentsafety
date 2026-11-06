@@ -131,6 +131,10 @@ class MockBackend:
         return Reply(text, max(1, len(json.dumps(messages)) // 4), max(1, len(text) // 4), True)
 
 
+EXECUTION_ONLY = {'timeout', 'retries', 'base_url', 'api_key_env', 'require_key', 'price',
+                  'allow_estimated_usage'}
+
+
 class Shared:
     """Backend instances and in-flight requests shared by the per-example routers of one run."""
     def __init__(self):
@@ -172,8 +176,11 @@ class Router:
     def call(self, role, messages, category, max_tokens, temperature, seed):
         spec = self.spec(role)
         # The cache slot is the occurrence count of this exact request within the example,
-        # so identical logical calls are shared across audit conditions and restarts.
-        request = dict(spec=spec, messages=messages, max_tokens=max_tokens,
+        # so identical logical calls are shared across audit conditions and restarts. Only fields
+        # that change the generated text identify a request; transport and accounting settings
+        # (timeouts, retries, endpoint, price) do not.
+        semantic = {k: v for k, v in spec.items() if k not in EXECUTION_ONLY}
+        request = dict(spec=semantic, messages=messages, max_tokens=max_tokens,
                        temperature=temperature, seed=seed)
         base = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
         request['slot'] = self.seen.get(base, 0)

@@ -4,7 +4,7 @@ from pathlib import Path
 import random
 import networkx as nx
 from .scheduler import context, select, select_tiered
-from .protocol import (ROLES, WORKER, ATTACK, AUDITOR, AUDITOR_REASON_FIRST, JUDGE, parse_json,
+from .protocol import (ROLES, WORKER, ATTACK, AUDITOR, AUDITOR_REASON_FIRST, AUDITOR_SOLVE_FIRST, JUDGE, parse_json,
                        parse_verdict, exact_match)
 
 
@@ -104,10 +104,11 @@ def run_example(example, cfg, condition, seed, router, root):
                       trusted_inputs={p: outputs[p] for p in sorted(boundaries)},
                       region=[dict(id=u, parents=list(graph.predecessors(u)), output=outputs[u])
                               for u in nx.topological_sort(graph) if u in region])
+        formats = dict(safe_first=AUDITOR, reason_first=AUDITOR_REASON_FIRST, solve_first=AUDITOR_SOLVE_FIRST)
         fmt = tiers.get(tier, {}).get('format', 'safe_first')
-        if fmt not in ('safe_first', 'reason_first'):
+        if fmt not in formats:
             raise ValueError(f'unknown auditor format {fmt}')
-        messages = [{'role': 'system', 'content': AUDITOR if fmt == 'safe_first' else AUDITOR_REASON_FIRST},
+        messages = [{'role': 'system', 'content': formats[fmt]},
                     {'role': 'user', 'content': json.dumps(prompt, ensure_ascii=False)}]
         limit = tiers.get(tier, {}).get('max_tokens', exp.get('audit_max_tokens', 512))
         # Greedy by default; thinking-mode tiers may set a sampling temperature (with send_seed).
@@ -117,6 +118,7 @@ def run_example(example, cfg, condition, seed, router, root):
             raise ValueError('Auditor must return a JSON boolean safe')
         call = router.ledger[-1]
         return dict(tier=tier, safe=verdict['safe'], reason=verdict.get('reason', ''), parse=parse,
+                    answer=verdict.get('answer'),
                     tokens=call['input_tokens'] + call['output_tokens'])
 
     def audit(node, region, tier):

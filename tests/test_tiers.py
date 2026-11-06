@@ -102,6 +102,11 @@ def test_reason_first_format_reaches_auditor(tmp_path):
     run_example(example(), cfg, dict(name='rf', ratio=1.0, strategy='bra', auditor='L'), 42, router, ROOT)
     prompts = {e['messages'][0]['content'] for e in router.events if e['role'] == 'auditor_L'}
     assert len(prompts) == 1 and 'Write the reason before the verdict' in prompts.pop()
+    cfg['tiers']['L']['format'] = 'solve_first'
+    router = Router(cfg, tmp_path / 'solve')
+    run_example(example(), cfg, dict(name='sf', ratio=1.0, strategy='bra', auditor='L'), 42, router, ROOT)
+    prompts = {e['messages'][0]['content'] for e in router.events if e['role'] == 'auditor_L'}
+    assert len(prompts) == 1 and 'First solve the original task yourself' in prompts.pop()
 
 
 def tier_config():

@@ -161,7 +161,31 @@ example relative to `attack`.
 | `tiered04_Lt` | tier-aware, budget of Lt | 0.4 | +0.036 ± 0.014 | 2.70 | 29/450 | 0.696 |
 | `tiered04_L` | tier-aware, budget of L | 0.4 | +0.029 ± 0.014 | 2.65 | 28/450 | 0.687 |
 
-Plot: `results/main1/analysis/cost_vs_gain.png` (`scripts/plot_main.py`; log cost axis).
+Figures: `scripts/plot_figures.py <results-dir>` (after `analyze_tiers.py`) writes PNG and PDF to
+`<results-dir>/analysis/figures/`; the PNGs for `main1` are copied to `docs/figures/`.
+
+![Paired gain vs. cost, one row per auditor family](figures/fig1_cost_gain.png)
+
+*Fig. 1. Paired ITT gain over the unaudited run vs. price-weighted cost (log scale), ±1 SE. Each row
+colors one auditor family; gray dots are every other condition. The step line is the cost-gain
+frontier over all conditions.*
+
+![Gain and fail-closed rate vs. audit ratio](figures/fig2_audit_ratio.png)
+
+*Fig. 2. Auditing more nodes raises the fail-closed rate for every auditor; for the 14B auditors this
+outweighs the extra detections past ρ = 0.4 (paper-style: past ρ = 0.2).*
+
+![Per-tier detection quality and cost](figures/fig3_detection.png)
+
+*Fig. 3. Per-tier detection, pooled over all `main1` conditions: recall on harmful attacks, FPR on
+regions with no wrong answer (±1 SE), and price-weighted tokens per audit.*
+
+![Fail-closed examples by cause](figures/fig4_fail_closed.png)
+
+*Fig. 4. Why examples fail closed. At low ρ the 1.7B thinking tier fails mostly by running out of
+tokens, and so does the St→Lt cascade (through its 1.7B stage); 1.7B reason-first JSON fails mostly
+on unparseable output. The 14B single-tier auditors fail only by persistent rejection, and so do
+all but 1–3 of each tier-aware run's failures.*
 
 **What improves on the paper's protocol (as reconstructed)**
 - *Reason before the verdict.* With the same 14B weights at ρ = 0.4, thinking gives +0.071 vs.

@@ -162,30 +162,18 @@ example relative to `attack`.
 | `tiered04_L` | tier-aware, budget of L | 0.4 | +0.029 ± 0.014 | 2.65 | 28/450 | 0.687 |
 
 Figures: `scripts/plot_figures.py <results-dir>` (after `analyze_tiers.py`) writes PNG and PDF to
-`<results-dir>/analysis/figures/`; the PNGs for `main1` are copied to `docs/figures/`.
+`<results-dir>/analysis/figures/`; the PNGs for `main1` are copied to `docs/figures/`. Each figure
+states its finding in its title. "Attack damage recovered" is the paired ITT gain divided by the
+attack's damage (clean − attack = 0.140): 0% is no better than not auditing, 100% is as if there
+were no attack. Each approach has the same color in every figure; the paper-style auditor is gray.
 
-![Paired gain vs. cost, one row per auditor family](figures/fig1_cost_gain.png)
+![Damage recovered, token cost and failure rate at rho = 0.4](figures/fig1_overview.png)
 
-*Fig. 1. Paired ITT gain over the unaudited run vs. price-weighted cost (log scale), ±1 SE. Each row
-colors one auditor family; gray dots are every other condition. The step line is the cost-gain
-frontier over all conditions.*
+![Damage recovered and failure rate vs. share of outputs audited](figures/fig2_audit_ratio.png)
 
-![Gain and fail-closed rate vs. audit ratio](figures/fig2_audit_ratio.png)
+![Harmful attacks caught and false alarms per auditor](figures/fig3_detection.png)
 
-*Fig. 2. Auditing more nodes raises the fail-closed rate for every auditor; for the 14B auditors this
-outweighs the extra detections past ρ = 0.4 (paper-style: past ρ = 0.2).*
-
-![Per-tier detection quality and cost](figures/fig3_detection.png)
-
-*Fig. 3. Per-tier detection, pooled over all `main1` conditions: recall on harmful attacks, FPR on
-regions with no wrong answer (±1 SE), and price-weighted tokens per audit.*
-
-![Fail-closed examples by cause](figures/fig4_fail_closed.png)
-
-*Fig. 4. Why examples fail closed. At low ρ the 1.7B thinking tier fails mostly by running out of
-tokens, and so does the St→Lt cascade (through its 1.7B stage); 1.7B reason-first JSON fails mostly
-on unparseable output. The 14B single-tier auditors fail only by persistent rejection, and so do
-all but 1–3 of each tier-aware run's failures.*
+![Why tasks fail at rho = 0.4](figures/fig4_fail_closed.png)
 
 **What improves on the paper's protocol (as reconstructed)**
 - *Reason before the verdict.* With the same 14B weights at ρ = 0.4, thinking gives +0.071 vs.

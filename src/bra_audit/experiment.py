@@ -137,7 +137,9 @@ def run_example(example, cfg, condition, seed, router, root):
         ratio = condition['ratio']
         mandatory = candidates[-1] if r == rounds and ratio else None
         if condition['strategy'] == 'tiered':
-            specs = {t: dict(recall=tiers[t]['recall'], cost=router.price(route(t)))
+            # Per-audit cost: calibrated price-weighted tokens per call when given (thinking tiers
+            # spend far more tokens per call), else the per-token price as in the paper's call budget.
+            specs = {t: dict(recall=tiers[t]['recall'], cost=tiers[t].get('cost', router.price(route(t))))
                      for t in condition['tiers']}
             plan = select_tiered(graph, candidates, ratio, r, last_audit, specs, condition['budget_tier'],
                                  mandatory, condition.get('final_tier'))

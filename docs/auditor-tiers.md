@@ -164,10 +164,10 @@ example relative to `attack`.
 Figures: `scripts/plot_figures.py <results-dir>` (after `analyze_tiers.py`) writes PNG and PDF to
 `<results-dir>/analysis/figures/`; the PNGs for `main1` are copied to `docs/figures/`. Every task
 ends with a right answer, a wrong answer, or no answer (the auditor stopped it: fail-closed).
-Accuracy is the share of right answers, so a stopped task counts against it. Whiskers (Fig. 2) are
+Accuracy is the share of right answers, so a stopped task counts against it. Whiskers (Fig. 3) are
 ±1 SE of the paired difference from the attacked run with no auditor (same tasks and seeds); that
 SE is about 1.4 accuracy points at ρ = 0.4, so differences under about 3 points are noise. Each
-approach has the same color in Figs. 2-4; the paper-style auditor is dark gray.
+approach has the same color in Figs. 3 and 4; the paper-style auditor is dark gray.
 
 ![Outcomes and token cost of runtime auditing at rho = 0.4](figures/fig1_overview.png)
 
@@ -185,15 +185,17 @@ Tier-aware: the scheduler assigns a 1.7B or 14B auditor to each audited output w
 budget of 14B thinking. The standard error of the paired accuracy difference from no auditor is at
 most 1.4 points.*
 
-![Accuracy and tasks stopped vs. share of outputs audited](figures/fig2_audit_ratio.png)
+![Detection and false-alarm rates per auditor](figures/fig2_detection.png)
 
-*Fig. 2. Single-tier auditors at 20%, 40% and 100% of outputs audited; lines mark accuracy with no
+*Figure 2. Detection quality per auditor, pooled over every audit in the run. (a) Share of audited
+regions containing a harmful output (an attacked agent stating a wrong final answer) that the
+auditor rejects. (b) Share of audited regions with no wrong answer that it rejects. Whiskers: ±1
+binomial SE.*
+
+![Accuracy and tasks stopped vs. share of outputs audited](figures/fig3_audit_ratio.png)
+
+*Fig. 3. Single-tier auditors at 20%, 40% and 100% of outputs audited; lines mark accuracy with no
 attack and with the attack but no auditor.*
-
-![Harmful attacks caught and false alarms per auditor](figures/fig3_detection.png)
-
-*Fig. 3. Harmful attack: an attacked agent's output that states a wrong final answer. False alarm:
-rejecting a region where no answer is wrong. Every audit in the run, pooled over conditions.*
 
 ![Why the auditor stops tasks at rho = 0.4](figures/fig4_fail_closed.png)
 

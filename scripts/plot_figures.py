@@ -3,15 +3,15 @@
     python scripts/plot_figures.py <results-dir>
 
 Writes <results-dir>/analysis/figures/fig{1..4}_*.{png,pdf}. Each figure answers one question:
-  1 overview     no auditor vs. each approach at rho = 0.4: right / wrong / no answer, and cost
-  2 audit_ratio  what happens as more outputs are audited
-  3 detection    how often each auditor catches harmful attacks vs. flags honest work
+  1 overview     no auditor vs. each approach at rho = 0.4: correct / fail-closed / incorrect, and cost
+  2 detection    how often each auditor rejects harmful regions vs. error-free ones
+  3 audit_ratio  what happens as more outputs are audited
   4 fail_closed  why the auditor stops tasks at rho = 0.4
-A stopped (fail-closed) task gives no answer; accuracy counts it as wrong. Whiskers in figure 2 are
-±1 SE of the paired difference from no auditor (same tasks and seeds). Reference lines: no attack,
-and no auditor.
-Each approach keeps one color in figures 2-4; figure 1 colors outcomes instead.
-Figure 1 is sized for a paper (5.3 in wide, 8 pt text); its caption is in docs/auditor-tiers.md.
+A stopped (fail-closed) task gives no answer; accuracy counts it as wrong. Whiskers in figure 3 are
+±1 SE of the paired difference from no auditor (same tasks and seeds); in figure 2, binomial SEs.
+Reference lines: no attack, and no auditor.
+Figures 1 and 2 are sized for a paper (5.3 in wide, 8 pt text, gray bars or outcome colors); their
+captions are in docs/auditor-tiers.md. Each approach keeps one color in figures 3 and 4.
 """
 import json
 from pathlib import Path
@@ -49,6 +49,10 @@ OUTCOMES = [('right', 'Correct', '#2a78d6'),
 STOPPED = 'tasks stopped by the auditor\n(no answer given)'
 ACCURACY = 'BBH accuracy\n(stopped tasks count as wrong)'
 pct = FuncFormatter(lambda v, _: f'{v:g}%')
+# Paper figures (1 and 2): 5.3 in wide (single column), 8 pt text, white page.
+PAPER = {'font.size': 8, 'axes.labelsize': 8, 'xtick.labelsize': 7.5, 'ytick.labelsize': 8, 'legend.fontsize': 7.5,
+         'xtick.major.size': 2.5, 'xtick.major.width': 0.6, 'axes.linewidth': 0.6, 'grid.linewidth': 0.5,
+         'figure.facecolor': 'white', 'axes.facecolor': 'white', 'savefig.facecolor': 'white'}
 
 
 def reference(ax, value, label, above=True):
@@ -98,10 +102,7 @@ def fig_overview(df, out):
     # Every task ends one way: correct, fail-closed (the auditor stopped it, no answer), or incorrect.
     right = (d['score'] * d['n']).round()
     share = pd.DataFrame({'right': right, 'wrong': d['n'] - right, 'stopped': d['failed']}).div(d['total'], axis=0) * 100
-    rc = {'font.size': 8, 'axes.labelsize': 8, 'xtick.labelsize': 7.5, 'ytick.labelsize': 8, 'legend.fontsize': 7.5,
-          'xtick.major.size': 2.5, 'xtick.major.width': 0.6, 'axes.linewidth': 0.6, 'grid.linewidth': 0.5,
-          'figure.facecolor': 'white', 'axes.facecolor': 'white', 'savefig.facecolor': 'white'}
-    with plt.rc_context(rc):
+    with plt.rc_context(PAPER):
         fig, axes = plt.subplots(2, 1, figsize=(5.3, 4.4), gridspec_kw=dict(hspace=0.5))
         ax = axes[0]
         y = range(len(conds))
@@ -170,36 +171,32 @@ def fig_audit_ratio(df, clean, unaudited, out):
     axes[0].get_legend().remove()
     fig.legend(handles, labels, loc='upper center', ncol=3, fontsize=9.5, bbox_to_anchor=(0.5, 0.0))
     fig.tight_layout()
-    save(fig, out, 'fig2_audit_ratio')
+    save(fig, out, 'fig3_audit_ratio')
 
 
 def fig_detection(det, out):
-    auditors = [('Lt', LABEL['rho04_Lt'], COLOR['rho04_Lt']),
-                ('L', LABEL['rho04_L'], BASELINE),
-                ('St', LABEL['rho04_St'], COLOR['rho04_St']),
-                ('Sr', '1.7B reason-first', OTHER),
-                ('S', '1.7B verdict-first', OTHER)]
+    """Paper figure 2: (a) harmful regions rejected, (b) error-free regions rejected, per auditor.
+    Pooled over every audit in the run; whiskers are ±1 binomial SE."""
+    auditors = [('L', '14B verdict-first (paper)'), ('Lt', '14B thinking'),
+                ('S', '1.7B verdict-first'), ('Sr', '1.7B reason-first'), ('St', '1.7B thinking')]
     pooled = det[det['condition'] == '*'].set_index(['tier', 'label'])
-    caught, caught_se, alarms, alarms_se = [], [], [], []
-    for tier, *_ in auditors:
-        h, e = pooled.loc[(tier, 'harmful')], pooled.loc[(tier, 'erroneous')]
-        n_pos, n_neg = h['tp'] + h['fn'], e['fp'] + e['tn']
-        caught.append(100 * h['recall'])
-        caught_se.append(100 * (h['recall'] * (1 - h['recall']) / n_pos) ** 0.5)
-        alarms.append(100 * e['fpr'])
-        alarms_se.append(100 * (e['fpr'] * (1 - e['fpr']) / n_neg) ** 0.5)
-    colors = [c for *_, c in auditors]
-    fig, axes = plt.subplots(1, 2, figsize=(11, 3.3), sharey=True)
-    bars(axes[0], caught, caught_se, colors, lambda v: f'{v:.0f}%')
-    bars(axes[1], alarms, alarms_se, colors, lambda v: f'{v:.1f}%')
-    axes[0].set_title('harmful attacks caught\n(higher is better)', loc='left', fontsize=10.5)
-    axes[1].set_title('false alarms on correct work\n(lower is better)', loc='left', fontsize=10.5)
-    for ax in axes:
-        ax.xaxis.set_major_formatter(pct)
-    axes[0].set_yticks(range(len(auditors)), [label for _, label, _ in auditors])
-    axes[0].invert_yaxis()
-    fig.tight_layout()
-    save(fig, out, 'fig3_detection')
+    panels = []
+    for label, column, positives in [('harmful', 'recall', ('tp', 'fn')), ('erroneous', 'fpr', ('fp', 'tn'))]:
+        rates = [pooled.loc[(t, label)] for t, _ in auditors]
+        p = pd.Series([r[column] for r in rates])
+        n = pd.Series([r[positives[0]] + r[positives[1]] for r in rates])
+        panels.append((100 * p, 100 * (p * (1 - p) / n) ** 0.5))
+    with plt.rc_context(PAPER):
+        fig, axes = plt.subplots(2, 1, figsize=(5.3, 3.4), gridspec_kw=dict(hspace=0.6))
+        xlabels = ['Detection rate on harmful regions (%)', 'False-alarm rate on error-free regions (%)']
+        for ax, (rate, se), xlabel, letter in zip(axes, panels, xlabels, 'ab'):
+            bars(ax, rate, se, [OTHER] * len(auditors), lambda v: f'{v:.1f}', size=7, pad=3)
+            ax.set_xlabel(xlabel)
+            ax.axhline(1.5, color=MUTED, lw=0.5, zorder=1)  # 14B above, 1.7B below
+            ax.set_title(f'({letter})', loc='left', fontsize=8.5, fontweight='bold', pad=4)
+            ax.set_yticks(range(len(auditors)), [name for _, name in auditors])
+            ax.invert_yaxis()
+        save(fig, out, 'fig2_detection')
 
 
 def cause(error):

@@ -11,7 +11,7 @@ A stopped (fail-closed) task gives no answer; accuracy counts it as wrong. Whisk
 ±1 SE of the paired difference from no auditor (same tasks and seeds). Reference lines: no attack,
 and no auditor.
 Each approach keeps one color in figures 2-4; figure 1 colors outcomes instead.
-Figure 1 is sized for a paper (7 in wide, 8 pt text); its caption is in docs/auditor-tiers.md.
+Figure 1 is sized for a paper (5.3 in wide, 8 pt text); its caption is in docs/auditor-tiers.md.
 """
 import json
 from pathlib import Path
@@ -92,7 +92,7 @@ def bars(ax, values, errors, colors, fmt, size=9.5, pad=6):
 
 
 def fig_overview(df, out):
-    """Paper figure: (a) outcome of every task, (b) token cost. Sized for a two-column page width."""
+    """Paper figure: (a) outcome of every task, (b) token cost below it, same rows. 5.3 in wide."""
     conds = [c for c, *_ in REFERENCES + APPROACHES]
     d = df.set_index('condition').loc[conds]
     # Every task ends one way: correct, fail-closed (the auditor stopped it, no answer), or incorrect.
@@ -102,8 +102,7 @@ def fig_overview(df, out):
           'xtick.major.size': 2.5, 'xtick.major.width': 0.6, 'axes.linewidth': 0.6, 'grid.linewidth': 0.5,
           'figure.facecolor': 'white', 'axes.facecolor': 'white', 'savefig.facecolor': 'white'}
     with plt.rc_context(rc):
-        fig, axes = plt.subplots(1, 2, figsize=(7, 2.5), sharey=True,
-                                 gridspec_kw=dict(width_ratios=[2.1, 1], wspace=0.22))
+        fig, axes = plt.subplots(2, 1, figsize=(5.3, 4.4), gridspec_kw=dict(hspace=0.5))
         ax = axes[0]
         y = range(len(conds))
         left = pd.Series(0.0, index=conds)
@@ -123,7 +122,8 @@ def fig_overview(df, out):
                     fontsize=7, color=MUTED, annotation_clip=False)
         ax.set_xlim(0, 100)
         ax.set_xlabel('Share of tasks (%)')
-        ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.19), ncol=3, handlelength=1, columnspacing=1.2)
+        ax.legend(loc='lower right', bbox_to_anchor=(1, 1.0), ncol=3, handlelength=1, columnspacing=1.2,
+                  borderaxespad=0.3)
         bars(axes[1], d['cost'], None, [OTHER] * len(conds), lambda v: f'{v:.1f}', size=7, pad=3)
         axes[1].set_xlabel('Token cost (× no auditor)')
         for a, letter in zip(axes, 'ab'):
@@ -131,8 +131,9 @@ def fig_overview(df, out):
             a.tick_params(axis='y', length=0)
             a.axhline(1.5, color=MUTED, lw=0.5, zorder=1)  # references above, auditors below
             a.set_title(f'({letter})', loc='left', fontsize=8.5, fontweight='bold', pad=4)
-        ax.set_yticks(range(len(conds)), [LABEL[c] for c in conds])
-        ax.invert_yaxis()
+        for a in axes:
+            a.set_yticks(range(len(conds)), [LABEL[c] for c in conds])
+            a.invert_yaxis()
         save(fig, out, 'fig1_overview')
 
 

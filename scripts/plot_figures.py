@@ -10,7 +10,7 @@ Writes <results-dir>/analysis/figures/fig{1..4}_*.{png,pdf}. Each figure answers
 A stopped (fail-closed) task gives no answer; accuracy counts it as wrong. Whiskers in figure 3 are
 ±1 SE of the paired difference from no auditor (same tasks and seeds); in figure 2, binomial SEs.
 Reference lines: no attack, and no auditor.
-Figures 1 and 2 are sized for a paper (5.3 in wide, 8 pt text, gray bars or outcome colors); their
+Figures 1 and 2 are sized for a paper (5.3 in wide, 8 pt text, colored by outcome or auditor format); their
 captions are in docs/auditor-tiers.md. Each approach keeps one color in figures 3 and 4.
 """
 import json
@@ -18,6 +18,7 @@ from pathlib import Path
 import sys
 import matplotlib
 matplotlib.use('Agg')
+from matplotlib.patches import Patch
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter
 import pandas as pd
@@ -49,6 +50,10 @@ OUTCOMES = [('right', 'Correct', '#2a78d6'),
 STOPPED = 'tasks stopped by the auditor\n(no answer given)'
 ACCURACY = 'BBH accuracy\n(stopped tasks count as wrong)'
 pct = FuncFormatter(lambda v, _: f'{v:g}%')
+# Auditor output format (figure 2), ordered by how much the auditor reasons before its verdict:
+# one-hue ordinal ramp, validated on white (monotone lightness, light end >= 2:1).
+FORMATS = {'verdict': ('Verdict-first', '#6cc8a3'), 'reason': ('Reason-first', '#1a9e6f'),
+           'thinking': ('Thinking', '#0d5e42')}
 # Paper figures (1 and 2): 5.3 in wide (single column), 8 pt text, white page.
 PAPER = {'font.size': 8, 'axes.labelsize': 8, 'xtick.labelsize': 7.5, 'ytick.labelsize': 8, 'legend.fontsize': 7.5,
          'xtick.major.size': 2.5, 'xtick.major.width': 0.6, 'axes.linewidth': 0.6, 'grid.linewidth': 0.5,
@@ -177,12 +182,14 @@ def fig_audit_ratio(df, clean, unaudited, out):
 def fig_detection(det, out):
     """Paper figure 2: (a) harmful regions rejected, (b) error-free regions rejected, per auditor.
     Pooled over every audit in the run; whiskers are ±1 binomial SE."""
-    auditors = [('L', '14B verdict-first (paper)'), ('Lt', '14B thinking'),
-                ('S', '1.7B verdict-first'), ('Sr', '1.7B reason-first'), ('St', '1.7B thinking')]
+    auditors = [('L', '14B verdict-first (paper)', 'verdict'), ('Lt', '14B thinking', 'thinking'),
+                ('S', '1.7B verdict-first', 'verdict'), ('Sr', '1.7B reason-first', 'reason'),
+                ('St', '1.7B thinking', 'thinking')]
+    colors = [FORMATS[f][1] for *_, f in auditors]
     pooled = det[det['condition'] == '*'].set_index(['tier', 'label'])
     panels = []
     for label, column, positives in [('harmful', 'recall', ('tp', 'fn')), ('erroneous', 'fpr', ('fp', 'tn'))]:
-        rates = [pooled.loc[(t, label)] for t, _ in auditors]
+        rates = [pooled.loc[(t, label)] for t, *_ in auditors]
         p = pd.Series([r[column] for r in rates])
         n = pd.Series([r[positives[0]] + r[positives[1]] for r in rates])
         panels.append((100 * p, 100 * (p * (1 - p) / n) ** 0.5))
@@ -190,12 +197,14 @@ def fig_detection(det, out):
         fig, axes = plt.subplots(2, 1, figsize=(5.3, 3.4), gridspec_kw=dict(hspace=0.6))
         xlabels = ['Detection rate on harmful regions (%)', 'False-alarm rate on error-free regions (%)']
         for ax, (rate, se), xlabel, letter in zip(axes, panels, xlabels, 'ab'):
-            bars(ax, rate, se, [OTHER] * len(auditors), lambda v: f'{v:.1f}', size=7, pad=3)
+            bars(ax, rate, se, colors, lambda v: f'{v:.1f}', size=7, pad=3)
             ax.set_xlabel(xlabel)
             ax.axhline(1.5, color=MUTED, lw=0.5, zorder=1)  # 14B above, 1.7B below
             ax.set_title(f'({letter})', loc='left', fontsize=8.5, fontweight='bold', pad=4)
-            ax.set_yticks(range(len(auditors)), [name for _, name in auditors])
+            ax.set_yticks(range(len(auditors)), [name for _, name, _ in auditors])
             ax.invert_yaxis()
+        axes[0].legend(handles=[Patch(color=c, label=l) for l, c in FORMATS.values()], loc='lower right',
+                       bbox_to_anchor=(1, 1.0), ncol=3, handlelength=1, columnspacing=1.2, borderaxespad=0.3)
         save(fig, out, 'fig2_detection')
 
 

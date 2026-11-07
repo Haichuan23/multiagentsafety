@@ -41,9 +41,10 @@ CAUSES = [('rejected', 'still rejected after 2 clean retries', '#52514e'),
           ('budget', 'auditor ran out of thinking tokens', '#9c9b93'),
           ('parse', "auditor's verdict unreadable", '#d6d5ce')]
 # Outcome of a task (figure 1): validated as a categorical palette on SURFACE (CVD-safe, 3:1 contrast).
+# Ordered best to worst, so right answers start at 0% and wrong answers end at 100%.
 OUTCOMES = [('right', 'right answer', '#2a78d6'),
-            ('wrong', 'wrong answer', '#e0584a'),
-            ('stopped', 'no answer: stopped by the auditor', '#7d5bbf')]
+            ('stopped', 'no answer: stopped by the auditor', '#7d5bbf'),
+            ('wrong', 'wrong answer', '#e0584a')]
 STOPPED = 'tasks stopped by the auditor\n(no answer given)'
 ACCURACY = 'BBH accuracy\n(stopped tasks count as wrong)'
 pct = FuncFormatter(lambda v, _: f'{v:g}%')
@@ -95,7 +96,7 @@ def fig_overview(df, out):
     # Every task ends one way: a right answer, a wrong answer, or no answer (the auditor stopped it).
     right = (d['score'] * d['n']).round()
     share = pd.DataFrame({'right': right, 'wrong': d['n'] - right, 'stopped': d['failed']}).div(d['total'], axis=0) * 100
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4.3), sharey=True, gridspec_kw=dict(width_ratios=[2, 1], wspace=0.12))
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.3), sharey=True, gridspec_kw=dict(width_ratios=[2, 1], wspace=0.2))
     ax = axes[0]
     y = range(len(conds))
     left = pd.Series(0.0, index=conds)
@@ -105,10 +106,13 @@ def fig_overview(df, out):
     for i, c in enumerate(conds):
         ax.annotate(f"{share.loc[c, 'right']:.1f}%", (share.loc[c, 'right'], i), textcoords='offset points',
                     xytext=(-6, 0), ha='right', va='center', fontsize=9.5, color='white', fontweight='bold')
-        ax.annotate(f"{share.loc[c, 'wrong']:.1f}%", (share.loc[c, 'right'], i), textcoords='offset points',
-                    xytext=(6, 0), va='center', fontsize=9.5, color='white')
-        ax.annotate(f"{share.loc[c, 'stopped']:.1f}%", (100, i), textcoords='offset points', xytext=(6, 0),
+        ax.annotate(f"{share.loc[c, 'wrong']:.1f}%", (100, i), textcoords='offset points',
+                    xytext=(-6, 0), ha='right', va='center', fontsize=9.5, color='white')
+        # The no-answer share is too thin to hold its label: a column right of the bars instead.
+        ax.annotate(f"{share.loc[c, 'stopped']:.1f}%", (100, i), textcoords='offset points', xytext=(8, 0),
                     va='center', fontsize=9.5, color=TEXT, annotation_clip=False)
+    ax.annotate('no\nanswer', (100, -0.45), textcoords='offset points', xytext=(8, 0), va='bottom',
+                fontsize=8.5, color=MUTED, annotation_clip=False)
     ax.set_xlim(0, 100)
     ax.xaxis.set_major_formatter(pct)
     ax.grid(axis='y', visible=False)

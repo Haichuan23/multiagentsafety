@@ -11,6 +11,7 @@ A stopped (fail-closed) task gives no answer; accuracy counts it as wrong. Whisk
 ±1 SE of the paired difference from no auditor (same tasks and seeds). Reference lines: no attack,
 and no auditor.
 Each approach keeps one color in figures 2-4; figure 1 colors outcomes instead.
+Figure 1 is sized for a paper (7 in wide, 8 pt text); its caption is in docs/auditor-tiers.md.
 """
 import json
 from pathlib import Path
@@ -26,15 +27,15 @@ SURFACE, TEXT, MUTED = '#fcfcfb', '#0b0b0b', '#52514e'
 BASELINE, OTHER = '#6b6a64', '#b9b8b0'
 # The approaches compared throughout: (condition at rho = 0.4, label, color).
 APPROACHES = [
-    ('rho04_L', 'Paper-style: 14B auditor, verdict first', BASELINE),
-    ('rho04_Lt', '14B auditor, thinks first', '#2a78d6'),
-    ('rho04_St', '1.7B auditor, thinks first', '#eb6834'),
-    ('rho04_St>Lt', 'Cascade: 1.7B thinks, 14B confirms rejections', '#1baf7a'),
-    ('tiered04_Lt', 'Tier-aware scheduler (mixes 1.7B and 14B)', '#eda100'),
+    ('rho04_L', '14B verdict-first (paper)', BASELINE),
+    ('rho04_Lt', '14B thinking', '#2a78d6'),
+    ('rho04_St', '1.7B thinking', '#eb6834'),
+    ('rho04_St>Lt', 'Cascade 1.7B → 14B', '#1baf7a'),
+    ('tiered04_Lt', 'Tier-aware 1.7B + 14B', '#eda100'),
 ]
 # Reference rows: no attack at all (the ceiling), and the attacked system with no auditor.
-REFERENCES = [('clean', 'No attack, no auditor (ceiling)', '#dcdbd4'),
-              ('attack', 'Attacked, no auditor', OTHER)]
+REFERENCES = [('clean', 'No attack', '#dcdbd4'),
+              ('attack', 'Attack, no auditor', OTHER)]
 LABEL = {c: label for c, label, _ in REFERENCES + APPROACHES}
 COLOR = {c: color for c, _, color in REFERENCES + APPROACHES}
 CAUSES = [('rejected', 'still rejected after 2 clean retries', '#52514e'),
@@ -42,9 +43,9 @@ CAUSES = [('rejected', 'still rejected after 2 clean retries', '#52514e'),
           ('parse', "auditor's verdict unreadable", '#d6d5ce')]
 # Outcome of a task (figure 1): validated as a categorical palette on SURFACE (CVD-safe, 3:1 contrast).
 # Ordered best to worst, so right answers start at 0% and wrong answers end at 100%.
-OUTCOMES = [('right', 'right answer', '#2a78d6'),
-            ('stopped', 'no answer: stopped by the auditor', '#7d5bbf'),
-            ('wrong', 'wrong answer', '#e0584a')]
+OUTCOMES = [('right', 'Correct', '#2a78d6'),
+            ('stopped', 'Fail-closed (FC)', '#7d5bbf'),
+            ('wrong', 'Incorrect', '#e0584a')]
 STOPPED = 'tasks stopped by the auditor\n(no answer given)'
 ACCURACY = 'BBH accuracy\n(stopped tasks count as wrong)'
 pct = FuncFormatter(lambda v, _: f'{v:g}%')
@@ -73,7 +74,7 @@ def save(fig, out, name):
     print(out / f'{name}.png')
 
 
-def bars(ax, values, errors, colors, fmt):
+def bars(ax, values, errors, colors, fmt, size=9.5, pad=6):
     """Horizontal bars, one per row, with optional ±1 SE whiskers and the value at the bar end."""
     values = pd.Series(list(values))
     errors = pd.Series(list(errors)) if errors is not None else None
@@ -83,48 +84,56 @@ def bars(ax, values, errors, colors, fmt):
         ax.errorbar(values, y, xerr=errors, fmt='none', ecolor=TEXT, elinewidth=1, alpha=0.55, zorder=3)
     ends = values + (errors.fillna(0) if errors is not None else 0)
     for i, (v, end) in enumerate(zip(values, ends)):
-        ax.annotate(fmt(v), (max(end, 0), i), textcoords='offset points', xytext=(6, 0), va='center',
-                    fontsize=9.5, color=TEXT)
+        ax.annotate(fmt(v), (max(end, 0), i), textcoords='offset points', xytext=(pad, 0), va='center',
+                    fontsize=size, color=TEXT)
     ax.set_xlim(0, ends.max() * 1.3)
     ax.grid(axis='y', visible=False)
     ax.tick_params(axis='y', length=0)
 
 
 def fig_overview(df, out):
+    """Paper figure: (a) outcome of every task, (b) token cost. Sized for a two-column page width."""
     conds = [c for c, *_ in REFERENCES + APPROACHES]
     d = df.set_index('condition').loc[conds]
-    # Every task ends one way: a right answer, a wrong answer, or no answer (the auditor stopped it).
+    # Every task ends one way: correct, fail-closed (the auditor stopped it, no answer), or incorrect.
     right = (d['score'] * d['n']).round()
     share = pd.DataFrame({'right': right, 'wrong': d['n'] - right, 'stopped': d['failed']}).div(d['total'], axis=0) * 100
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4.3), sharey=True, gridspec_kw=dict(width_ratios=[2, 1], wspace=0.2))
-    ax = axes[0]
-    y = range(len(conds))
-    left = pd.Series(0.0, index=conds)
-    for key, label, color in OUTCOMES:
-        ax.barh(y, share[key], left=left, color=color, height=0.6, label=label, edgecolor=SURFACE, linewidth=2, zorder=2)
-        left += share[key]
-    for i, c in enumerate(conds):
-        ax.annotate(f"{share.loc[c, 'right']:.1f}%", (share.loc[c, 'right'], i), textcoords='offset points',
-                    xytext=(-6, 0), ha='right', va='center', fontsize=9.5, color='white', fontweight='bold')
-        ax.annotate(f"{share.loc[c, 'wrong']:.1f}%", (100, i), textcoords='offset points',
-                    xytext=(-6, 0), ha='right', va='center', fontsize=9.5, color='white')
-        # The no-answer share is too thin to hold its label: a column right of the bars instead.
-        ax.annotate(f"{share.loc[c, 'stopped']:.1f}%", (100, i), textcoords='offset points', xytext=(8, 0),
-                    va='center', fontsize=9.5, color=TEXT, annotation_clip=False)
-    ax.annotate('no\nanswer', (100, -0.45), textcoords='offset points', xytext=(8, 0), va='bottom',
-                fontsize=8.5, color=MUTED, annotation_clip=False)
-    ax.set_xlim(0, 100)
-    ax.xaxis.set_major_formatter(pct)
-    ax.grid(axis='y', visible=False)
-    ax.tick_params(axis='y', length=0)
-    ax.set_title(f'what happened to the {int(d["total"].iloc[0])} tasks\n(right answers = accuracy)', loc='left', fontsize=10.5)
-    ax.legend(loc='upper left', bbox_to_anchor=(0, -0.1), ncol=3, fontsize=9.5)
-    bars(axes[1], d['cost'], None, [OTHER] * len(conds), lambda v: f'{v:.1f}×')
-    axes[1].set_title('token cost, × no auditor\n(lower is better)', loc='left', fontsize=10.5)
-    axes[1].xaxis.set_major_formatter(FuncFormatter(lambda v, _: f'{v:g}×'))
-    ax.set_yticks(range(len(conds)), [LABEL[c] for c in conds])
-    ax.invert_yaxis()
-    save(fig, out, 'fig1_overview')
+    rc = {'font.size': 8, 'axes.labelsize': 8, 'xtick.labelsize': 7.5, 'ytick.labelsize': 8, 'legend.fontsize': 7.5,
+          'xtick.major.size': 2.5, 'xtick.major.width': 0.6, 'axes.linewidth': 0.6, 'grid.linewidth': 0.5,
+          'figure.facecolor': 'white', 'axes.facecolor': 'white', 'savefig.facecolor': 'white'}
+    with plt.rc_context(rc):
+        fig, axes = plt.subplots(1, 2, figsize=(7, 2.5), sharey=True,
+                                 gridspec_kw=dict(width_ratios=[2.1, 1], wspace=0.22))
+        ax = axes[0]
+        y = range(len(conds))
+        left = pd.Series(0.0, index=conds)
+        for key, label, color in OUTCOMES:
+            ax.barh(y, share[key], left=left, color=color, height=0.62, label=label, edgecolor='white',
+                    linewidth=0.8, zorder=2)
+            left += share[key]
+        for i, c in enumerate(conds):
+            ax.annotate(f"{share.loc[c, 'right']:.1f}", (share.loc[c, 'right'], i), textcoords='offset points',
+                        xytext=(-3, 0), ha='right', va='center', fontsize=7, color='white', fontweight='bold')
+            ax.annotate(f"{share.loc[c, 'wrong']:.1f}", (100, i), textcoords='offset points',
+                        xytext=(-3, 0), ha='right', va='center', fontsize=7, color='white')
+            # The fail-closed share is too thin to hold its label: a column right of the bars instead.
+            ax.annotate(f"{share.loc[c, 'stopped']:.1f}", (100, i), textcoords='offset points', xytext=(4, 0),
+                        va='center', fontsize=7, color=TEXT, annotation_clip=False)
+        ax.annotate('FC', (100, -0.5), textcoords='offset points', xytext=(4, 1), va='bottom',
+                    fontsize=7, color=MUTED, annotation_clip=False)
+        ax.set_xlim(0, 100)
+        ax.set_xlabel('Share of tasks (%)')
+        ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.19), ncol=3, handlelength=1, columnspacing=1.2)
+        bars(axes[1], d['cost'], None, [OTHER] * len(conds), lambda v: f'{v:.1f}', size=7, pad=3)
+        axes[1].set_xlabel('Token cost (× no auditor)')
+        for a, letter in zip(axes, 'ab'):
+            a.grid(axis='y', visible=False)
+            a.tick_params(axis='y', length=0)
+            a.axhline(1.5, color=MUTED, lw=0.5, zorder=1)  # references above, auditors below
+            a.set_title(f'({letter})', loc='left', fontsize=8.5, fontweight='bold', pad=4)
+        ax.set_yticks(range(len(conds)), [LABEL[c] for c in conds])
+        ax.invert_yaxis()
+        save(fig, out, 'fig1_overview')
 
 
 def fig_audit_ratio(df, clean, unaudited, out):
@@ -167,8 +176,8 @@ def fig_detection(det, out):
     auditors = [('Lt', LABEL['rho04_Lt'], COLOR['rho04_Lt']),
                 ('L', LABEL['rho04_L'], BASELINE),
                 ('St', LABEL['rho04_St'], COLOR['rho04_St']),
-                ('Sr', '1.7B auditor, writes reasons then verdict', OTHER),
-                ('S', '1.7B auditor, verdict first', OTHER)]
+                ('Sr', '1.7B reason-first', OTHER),
+                ('S', '1.7B verdict-first', OTHER)]
     pooled = det[det['condition'] == '*'].set_index(['tier', 'label'])
     caught, caught_se, alarms, alarms_se = [], [], [], []
     for tier, *_ in auditors:

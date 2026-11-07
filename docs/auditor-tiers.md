@@ -169,11 +169,21 @@ Accuracy is the share of right answers, so a stopped task counts against it. Whi
 SE is about 1.4 accuracy points at ρ = 0.4, so differences under about 3 points are noise. Each
 approach has the same color in Figs. 2-4; the paper-style auditor is dark gray.
 
-![Right, wrong and no answers, and token cost, at rho = 0.4](figures/fig1_overview.png)
+![Outcomes and token cost of runtime auditing at rho = 0.4](figures/fig1_overview.png)
 
-*Fig. 1. Outcome of all 450 tasks (150 BBH questions × 3 seeds) with no attack (the ceiling), with
-the attack and no auditor, and for every approach at ρ = 0.4 (the tier-aware scheduler gets the 14B
-thinking auditor's token budget). The blue share is accuracy.*
+*Figure 1. Outcomes and cost of runtime auditing under attack on BBH. Five Qwen3-4B-Instruct-2507
+agents in a chain (3 rounds), one of them adversarial; 150 BBH questions × 3 seeds = 450 tasks per
+row. Auditors check 40% of agent outputs (ρ = 0.4) with BRA scheduling and local recovery. A task
+fails closed (FC) and returns no answer when an audited region is still rejected after two
+recoveries, or when no verdict can be obtained. **(a)** Share of tasks answered correctly
+(accuracy), failed closed (value at right), or answered incorrectly. **(b)** Price-weighted tokens
+per task relative to the attacked system without an auditor (per-token prices: Qwen3-1.7B 0.425,
+4B 1, 14B 3.5). Verdict-first (paper): Qwen3-14B with the reference auditor prompt, which states the
+verdict before its reason. Thinking: the same model in thinking mode, reasoning before the verdict.
+Cascade: a 1.7B thinking auditor whose rejections are confirmed by the 14B thinking auditor.
+Tier-aware: the scheduler assigns a 1.7B or 14B auditor to each audited output within the token
+budget of 14B thinking. The standard error of the paired accuracy difference from no auditor is at
+most 1.4 points.*
 
 ![Accuracy and tasks stopped vs. share of outputs audited](figures/fig2_audit_ratio.png)
 

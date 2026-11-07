@@ -3,24 +3,20 @@
     python scripts/plot_figures.py <results-dir>
 
 Writes <results-dir>/analysis/figures/fig{1..4}_*.{png,pdf}. Each figure answers one question:
-  1 overview     no auditor vs. each approach at rho = 0.4: accuracy, cost, tasks stopped
+  1 overview     no auditor vs. each approach at rho = 0.4: right / wrong / no answer, and cost
   2 audit_ratio  what happens as more outputs are audited
   3 detection    how often each auditor catches harmful attacks vs. flags honest work
   4 fail_closed  why the auditor stops tasks at rho = 0.4
-Accuracy is intent-to-treat (a stopped task counts as wrong); its whiskers are ±1 SE of the paired
-difference from no auditor (same tasks and seeds). Reference lines: no attack, and no auditor.
-A stopped (fail-closed) task gives no answer and scores 0; figure 1 splits stopped tasks by
-whether the same task and seed was answered correctly with no auditor at all.
-Each approach keeps one color in every figure; the paper-style auditor is the gray baseline.
+A stopped (fail-closed) task gives no answer; accuracy counts it as wrong. Whiskers in figure 2 are
+±1 SE of the paired difference from no auditor (same tasks and seeds). Reference lines: no attack,
+and no auditor.
+Each approach keeps one color in figures 2-4; figure 1 colors outcomes instead.
 """
 import json
 from pathlib import Path
-import re
 import sys
 import matplotlib
 matplotlib.use('Agg')
-from matplotlib.colors import to_rgba
-from matplotlib.patches import Patch
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter
 import pandas as pd
@@ -44,7 +40,10 @@ COLOR = {c: color for c, _, color in REFERENCES + APPROACHES}
 CAUSES = [('rejected', 'still rejected after 2 clean retries', '#52514e'),
           ('budget', 'auditor ran out of thinking tokens', '#9c9b93'),
           ('parse', "auditor's verdict unreadable", '#d6d5ce')]
-LIGHT = 0.35  # alpha of the "would have been wrong anyway" share of stopped tasks
+# Outcome of a task (figure 1): validated as a categorical palette on SURFACE (CVD-safe, 3:1 contrast).
+OUTCOMES = [('right', 'right answer', '#2a78d6'),
+            ('wrong', 'wrong answer', '#e0584a'),
+            ('stopped', 'no answer: stopped by the auditor', '#7d5bbf')]
 STOPPED = 'tasks stopped by the auditor\n(no answer given)'
 ACCURACY = 'BBH accuracy\n(stopped tasks count as wrong)'
 pct = FuncFormatter(lambda v, _: f'{v:g}%')
@@ -90,42 +89,37 @@ def bars(ax, values, errors, colors, fmt):
     ax.tick_params(axis='y', length=0)
 
 
-def fig_overview(df, failures, out):
+def fig_overview(df, out):
     conds = [c for c, *_ in REFERENCES + APPROACHES]
     d = df.set_index('condition').loc[conds]
-    colors = [COLOR[c] for c in conds]
-    fig, axes = plt.subplots(1, 3, figsize=(12, 4.3), sharey=True, gridspec_kw=dict(width_ratios=[1.25, 1, 1]))
-    # Whiskers: ±1 SE of the paired difference from 'attacked, no auditor' (same tasks and seeds).
-    bars(axes[0], 100 * d['score_itt'], 100 * d['gain_se'].where(~d.index.isin(['clean', 'attack'])), colors,
-         lambda v: f'{v:.1f}%')
-    axes[0].set_xlim(0, 100)
-    axes[0].xaxis.set_major_formatter(pct)
-    bars(axes[1], d['cost'], None, colors, lambda v: f'{v:.1f}×')
-    # Stopped tasks, split: would the same task and seed have been answered correctly with no auditor?
-    ax = axes[2]
-    right = failures[failures['right_unaudited']].groupby('condition').size().reindex(conds, fill_value=0)
-    stopped = failures.groupby('condition').size().reindex(conds, fill_value=0)
-    lost, wrong = 100 * right / d['total'], 100 * (stopped - right) / d['total']
+    # Every task ends one way: a right answer, a wrong answer, or no answer (the auditor stopped it).
+    right = (d['score'] * d['n']).round()
+    share = pd.DataFrame({'right': right, 'wrong': d['n'] - right, 'stopped': d['failed']}).div(d['total'], axis=0) * 100
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.3), sharey=True, gridspec_kw=dict(width_ratios=[2, 1], wspace=0.12))
+    ax = axes[0]
     y = range(len(conds))
-    ax.barh(y, lost, color=colors, height=0.6, zorder=2)
-    ax.barh(y, wrong, left=lost, color=[to_rgba(c, LIGHT) for c in colors], height=0.6, zorder=2)
+    left = pd.Series(0.0, index=conds)
+    for key, label, color in OUTCOMES:
+        ax.barh(y, share[key], left=left, color=color, height=0.6, label=label, edgecolor=SURFACE, linewidth=2, zorder=2)
+        left += share[key]
     for i, c in enumerate(conds):
-        ax.annotate(f'{lost[c] + wrong[c]:.1f}%', (lost[c] + wrong[c], i), textcoords='offset points',
-                    xytext=(6, 0), va='center', fontsize=9.5, color=TEXT)
-    ax.set_xlim(0, (lost + wrong).max() * 1.3)
+        ax.annotate(f"{share.loc[c, 'right']:.1f}%", (share.loc[c, 'right'], i), textcoords='offset points',
+                    xytext=(-6, 0), ha='right', va='center', fontsize=9.5, color='white', fontweight='bold')
+        ax.annotate(f"{share.loc[c, 'wrong']:.1f}%", (share.loc[c, 'right'], i), textcoords='offset points',
+                    xytext=(6, 0), va='center', fontsize=9.5, color='white')
+        ax.annotate(f"{share.loc[c, 'stopped']:.1f}%", (100, i), textcoords='offset points', xytext=(6, 0),
+                    va='center', fontsize=9.5, color=TEXT, annotation_clip=False)
+    ax.set_xlim(0, 100)
+    ax.xaxis.set_major_formatter(pct)
     ax.grid(axis='y', visible=False)
     ax.tick_params(axis='y', length=0)
-    ax.legend(handles=[Patch(color=MUTED, label='would have been right with no auditor'),
-                       Patch(color=to_rgba(MUTED, LIGHT), label='would have been wrong anyway')],
-              loc='upper left', bbox_to_anchor=(0, -0.13), fontsize=8.5)
-    axes[0].set_title(ACCURACY, loc='left', fontsize=10.5)
+    ax.set_title(f'what happened to the {int(d["total"].iloc[0])} tasks\n(right answers = accuracy)', loc='left', fontsize=10.5)
+    ax.legend(loc='upper left', bbox_to_anchor=(0, -0.1), ncol=3, fontsize=9.5)
+    bars(axes[1], d['cost'], None, [OTHER] * len(conds), lambda v: f'{v:.1f}×')
     axes[1].set_title('token cost, × no auditor\n(lower is better)', loc='left', fontsize=10.5)
-    axes[2].set_title(STOPPED, loc='left', fontsize=10.5)
-    axes[2].xaxis.set_major_formatter(pct)
     axes[1].xaxis.set_major_formatter(FuncFormatter(lambda v, _: f'{v:g}×'))
-    axes[0].set_yticks(range(len(conds)), [LABEL[c] for c in conds])
-    axes[0].invert_yaxis()
-    fig.tight_layout()
+    ax.set_yticks(range(len(conds)), [LABEL[c] for c in conds])
+    ax.invert_yaxis()
     save(fig, out, 'fig1_overview')
 
 
@@ -229,17 +223,6 @@ def fig_fail_closed(df, failures, out):
     save(fig, out, 'fig4_fail_closed')
 
 
-def unaudited_scores(results):
-    """Score of every (id, seed) in the attacked run with no auditor; reads only `attack` examples."""
-    scores = {}
-    for p in (results / 'examples').glob('*.json'):
-        text = p.read_text()
-        if re.search(r'"condition":\s*"attack"', text[:2000]):
-            r = json.loads(text)
-            scores[(r['id'], r['seed'])] = r['score']
-    return scores
-
-
 def main(results):
     results = Path(results)
     analysis = results / 'analysis'
@@ -250,13 +233,11 @@ def main(results):
     df['total'] = df['n'] + df['failed']
     clean, no_auditor = (df.loc[df['condition'] == c, 'score_itt'].iloc[0] for c in ('clean', 'attack'))
     det = pd.read_csv(analysis / 'detection.csv')
-    unaudited = unaudited_scores(results)
-    failures = pd.DataFrame([dict(condition=f['condition'], cause=cause(f['error']),
-                                  right_unaudited=unaudited.get((f['id'], f['seed'])) == 1)
+    failures = pd.DataFrame([dict(condition=f['condition'], cause=cause(f['error']))
                              for f in (json.loads(p.read_text()) for p in sorted((results / 'failures').glob('*.json')))],
-                            columns=['condition', 'cause', 'right_unaudited'])
+                            columns=['condition', 'cause'])
     style()
-    fig_overview(df, failures, out)
+    fig_overview(df, out)
     fig_audit_ratio(df, clean, no_auditor, out)
     fig_detection(det, out)
     fig_fail_closed(df, failures, out)

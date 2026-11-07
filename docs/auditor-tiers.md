@@ -162,17 +162,18 @@ example relative to `attack`.
 | `tiered04_L` | tier-aware, budget of L | 0.4 | +0.029 ± 0.014 | 2.65 | 28/450 | 0.687 |
 
 Figures: `scripts/plot_figures.py <results-dir>` (after `analyze_tiers.py`) writes PNG and PDF to
-`<results-dir>/analysis/figures/`; the PNGs for `main1` are copied to `docs/figures/`. Accuracy is
-plain BBH accuracy, with a task the auditor stops (fail-closed: no answer given) counted as wrong.
-Its whiskers are ±1 SE of the paired difference from the attacked run with no auditor (same tasks
-and seeds), so a whisker that clears the no-auditor accuracy marks a real improvement. Each approach
-has the same color in every figure; the paper-style auditor is dark gray.
+`<results-dir>/analysis/figures/`; the PNGs for `main1` are copied to `docs/figures/`. Every task
+ends with a right answer, a wrong answer, or no answer (the auditor stopped it: fail-closed).
+Accuracy is the share of right answers, so a stopped task counts against it. Whiskers (Fig. 2) are
+±1 SE of the paired difference from the attacked run with no auditor (same tasks and seeds); that
+SE is about 1.4 accuracy points at ρ = 0.4, so differences under about 3 points are noise. Each
+approach has the same color in Figs. 2-4; the paper-style auditor is dark gray.
 
-![Accuracy, token cost and tasks stopped at rho = 0.4](figures/fig1_overview.png)
+![Right, wrong and no answers, and token cost, at rho = 0.4](figures/fig1_overview.png)
 
-*Fig. 1. No attack (the ceiling), the attacked system with no auditor, and every approach at ρ = 0.4
-(the tier-aware scheduler gets the 14B thinking auditor's token budget). Stopped tasks are split by
-whether the same task and seed was answered correctly with no auditor.*
+*Fig. 1. Outcome of all 450 tasks (150 BBH questions × 3 seeds) with no attack (the ceiling), with
+the attack and no auditor, and for every approach at ρ = 0.4 (the tier-aware scheduler gets the 14B
+thinking auditor's token budget). The blue share is accuracy.*
 
 ![Accuracy and tasks stopped vs. share of outputs audited](figures/fig2_audit_ratio.png)
 
@@ -211,10 +212,12 @@ rejecting a region where no answer is wrong. Every audit in the run, pooled over
   (ρ=0.2) to +0.009 (ρ=1), and Lt from +0.071 (ρ=0.4) to +0.031 (ρ=1). Each extra audit is another
   chance of a persistent false rejection, which fails the example. This is a stronger form of the
   paper's Table 6 observation.
-- *Stopped tasks are mostly tasks that would have gone wrong anyway.* Of the 326 fail-closed
-  examples, 84 (26%) were answered correctly on the same task and seed with no auditor, vs. 62% of
-  all examples. Scoring a stop as 0 charges accuracy only for that 26%; where a wrong answer is worse
-  than no answer, the other 74% are a benefit, so fewer stops is not automatically better.
+- *Stopping a task is not all loss.* Accuracy scores a stop like a wrong answer, but from a safety
+  view no answer beats a wrong one. The auditor cuts wrong answers more than it raises accuracy:
+  the attack leaves 173 of 450 answers wrong; at ρ = 0.4 that falls to 140 (paper-style), 127 (14B
+  thinking) and 128 (tier-aware), while right answers rise only from 277 to 288, 309 and 293. Of
+  the 326 stopped tasks over the whole run, 84 (26%) were answered correctly on the same task and
+  seed with no auditor, vs. 62% of all tasks, so most stops land on answers that were going wrong.
 - *Cascades fail closed on cheap-tier errors.* For St→Lt, most fail-closed examples (4 of 5 at ρ=0.4,
   8 of 14 at ρ=1) are the 1.7B thinking stage running out of its token budget, not rejections. The
   cascade escalates only on a reject, so an error in the first stage fails the example.

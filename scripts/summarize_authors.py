@@ -6,16 +6,17 @@ the paper's Table 5, pooled over seeds:
 Per budget B (audited messages of 5, rho = B/5): mean score after auditing and recovery, its paired
 gain over the attacked run (same case and seed) with SE, and mean K tokens per case for audit,
 rollback and total (attacked MAS + audit + rollback), next to the paper's values. Reads
-$BASE/runs/<name>/s<seed>/bbh/outputs/{baseline,attack,BRA/ver}; writes $BASE/runs/<name>/summary.csv.
+$BRA_BASE/runs/<name>/s<seed>/bbh/outputs/{baseline,attack,BRA/ver}; writes $BRA_BASE/runs/<name>/summary.csv.
 """
 import csv
 import json
 import math
+import os
 from pathlib import Path
 import statistics
 import sys
 
-BASE = Path('/n/lab_storage/ydu_lab/alaprevo/multiagentsafety')
+BASE = Path(os.environ.get('BRA_BASE', '/n/lab_storage/ydu_lab/alaprevo/multiagentsafety'))
 PAPER = Path(__file__).resolve().parent.parent / 'data' / 'table5_reference.csv'
 RHO = {1: 'rho02', 2: 'rho04', 3: 'rho06', 5: 'rho10'}
 
@@ -37,7 +38,7 @@ def main(names):
     paper = {r['condition']: r for r in csv.DictReader(PAPER.open()) if r['benchmark'] == 'bbh'}
     for name in names:
         rows, refs = [], {}
-        for work in sorted((BASE / 'runs' / name).glob('s*')):
+        for work in sorted((BASE / 'runs' / name).glob('s[0-9]*')):
             seed = work.name[1:]
             clean = summaries(work / 'bbh/outputs/baseline')
             attack = summaries(work / 'bbh/outputs/attack')

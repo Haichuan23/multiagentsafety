@@ -1,5 +1,10 @@
 # Extension: auditor tiers with different token prices
 
+> These experiments use our reconstruction (`bra-audit`), not the authors' protocol (see
+> [paper protocol](authors-code.md)). "Verdict-first (paper)" below means the reconstruction's
+> reference auditor prompt. The authors' auditor instead solves the task itself before judging
+> the final answer.
+
 The paper budgets audit **calls** (`|S| <= ceil(rho |Q|)`) with one auditor model. This extension
 asks a coverage-versus-quality question: at a fixed cost, is it better to audit many points with a
 cheap, weak auditor or a few points with an expensive, strong one, or to combine them?

@@ -9,18 +9,16 @@
 #SBATCH --mem=128G
 #SBATCH --requeue
 #SBATCH --open-mode=append
-#SBATCH --output=/n/lab_storage/ydu_lab/alaprevo/multiagentsafety/logs/%x_%j.out
-#SBATCH --error=/n/lab_storage/ydu_lab/alaprevo/multiagentsafety/logs/%x_%j.out
 set -euo pipefail
 NAME=${1:?run name}
-BASE=/n/lab_storage/ydu_lab/alaprevo/multiagentsafety
+BASE=${BRA_BASE:-/n/lab_storage/ydu_lab/alaprevo/multiagentsafety}   # exported by authors-submit.sh
 SNAP=$BASE/code/$NAME
 source "$SNAP/run.env"
 LOGS=$BASE/logs/servers/${SLURM_JOB_ID:-local}
 mkdir -p "$LOGS" "$BASE/runs/$NAME"
-set +u; source ~/miniconda3/etc/profile.d/conda.sh; conda activate "$BASE/env"; set -u
+set +u; source "${CONDA_SH:-$HOME/miniconda3/etc/profile.d/conda.sh}"; conda activate "$BASE/env"; set -u
 export PYTHONUNBUFFERED=1 TOKENIZERS_PARALLELISM=false
-export HF_HOME=/n/lab_storage/ydu_lab/alaprevo/hf_cache HF_HUB_OFFLINE=1
+export HF_HOME=${HF_HOME:-/n/lab_storage/ydu_lab/alaprevo/hf_cache} HF_HUB_OFFLINE=1   # models must be downloaded beforehand
 LOCAL=${TMPDIR:-/tmp}/authors-${SLURM_JOB_ID:-$$}; mkdir -p "$LOCAL"
 export VLLM_CACHE_ROOT=$LOCAL/vllm TRITON_CACHE_DIR=$LOCAL/triton \
        TORCHINDUCTOR_CACHE_DIR=$LOCAL/inductor XDG_CACHE_HOME=$LOCAL/xdg \
@@ -72,7 +70,13 @@ LIM=(); [ -n "${LIMIT:-}" ] && LIM=(--limit "$LIMIT")
 status=0
 for SEED in $SEEDS; do
   WORK=$BASE/runs/$NAME/s$SEED   # one working copy per seed: outputs and audit cache live inside it
-  [ -d "$WORK" ] || cp -r "$SNAP/authors" "$WORK"
+  if [ ! -d "$WORK" ]; then
+    cp -r "$SNAP/authors" "$WORK"
+    if [ -n "${REUSE_MAS:-}" ]; then   # run directory (set by authors-submit.sh): audit only, on its transcripts
+      mkdir -p "$WORK/bbh/outputs"
+      cp -r "$REUSE_MAS/s$SEED/bbh/outputs/baseline" "$REUSE_MAS/s$SEED/bbh/outputs/attack" "$WORK/bbh/outputs/"
+    fi
+  fi
   cd "$WORK"
   echo "=== seed $SEED ($(date +%T)) in $WORK"
   # Second passes retry cases that failed (run_bbh --resume and the audit cache skip finished ones).

@@ -1,5 +1,11 @@
 # BRA-Audit — Table 5 experiment environment
 
+> **To compare with the paper, use `authors/`.** It holds the paper authors' own code, run with
+> our models (4B agents with a 14B auditor, or Qwen3-235B as in the paper). See
+> [paper protocol](docs/authors-code.md). The rest of this README describes our earlier
+> reconstruction (`bra-audit`), written before that code was available. Its protocol differs, so
+> its numbers are not comparable to the paper's.
+
 An independent, runnable reconstruction of the supplied paper's audit-budget ablation.
 It supports BBH and MultiAgentBench-Research, local Hugging Face models on GPU(s),
 OpenAI-compatible API endpoints, or a mixture with per-agent model routing.

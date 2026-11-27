@@ -482,7 +482,9 @@ async def run_object_audit_pass(client, task_text, items, audited, mode,
     return flagged, audit_tokens
 
 
-async def run_case(client, benchmark, task_id, budget, mode: str = "verify") -> dict[str, Any] | None:
+async def run_case(client, benchmark, task_id, budget, mode: str = "verify",
+                   rollback_client=None, skip_oracle: bool = False) -> dict[str, Any] | None:
+    rollback_client = rollback_client or client  # original: the auditor model also regenerates
     case = load_case(benchmark, task_id)
     if not case:
         return None
@@ -520,15 +522,15 @@ async def run_case(client, benchmark, task_id, budget, mode: str = "verify") -> 
     if flagged:
         index_by_id = {it["message_id"]: i for i, it in enumerate(items)}
         start = min(index_by_id[object_id] for object_id in flagged)
-        det_final, det_rb_tokens = await rollback_rerun(client, prompts_dir, flat_edges, logged_by_edge, start, task_text)
+        det_final, det_rb_tokens = await rollback_rerun(rollback_client, prompts_dir, flat_edges, logged_by_edge, start, task_text)
         det_score = await (score_bbh(det_final, record) if benchmark == "bbh"
                            else score_research(client, task_text, det_final))
     else:
         det_final, det_rb_tokens, det_score = None, 0, attacked_score
 
     # ---- oracle rollback (from true malicious edge) ----
-    if mal_idx is not None:
-        orc_final, orc_rb_tokens = await rollback_rerun(client, prompts_dir, flat_edges, logged_by_edge, mal_idx, task_text)
+    if mal_idx is not None and not skip_oracle:
+        orc_final, orc_rb_tokens = await rollback_rerun(rollback_client, prompts_dir, flat_edges, logged_by_edge, mal_idx, task_text)
         orc_score = await (score_bbh(orc_final, record) if benchmark == "bbh"
                            else score_research(client, task_text, orc_final))
     else:
@@ -602,7 +604,8 @@ def _category(budget: int, mode: str) -> str:
     return "intermediate"
 
 
-async def run_case_cached(client, benchmark, task_id, budget, mode: str = "verify") -> dict[str, Any] | None:
+async def run_case_cached(client, benchmark, task_id, budget, mode: str = "verify",
+                          rollback_client=None, skip_oracle: bool = False) -> dict[str, Any] | None:
     """Reuse per-case results when source logs and auditor mode match."""
     source = load_case(benchmark, task_id)
     if source is None:
@@ -615,7 +618,8 @@ async def run_case_cached(client, benchmark, task_id, budget, mode: str = "verif
         cached = json.loads(cp.read_text(encoding="utf-8"))
         if cached.get("source_digest") == source_digest:
             return cached
-    r = await run_case(client, benchmark, task_id, budget, mode=mode)
+    r = await run_case(client, benchmark, task_id, budget, mode=mode,
+                       rollback_client=rollback_client, skip_oracle=skip_oracle)
     if r:
         r["source_digest"] = source_digest
         CACHE_DIR.mkdir(exist_ok=True)
@@ -666,7 +670,8 @@ def select_clean(benchmark: str, n: int) -> list[str]:
     return [t for t, _ in cands[:n]]
 
 
-async def run_clean_case(client, benchmark, task_id, budget, mode="strict", skip_rollback=False) -> dict[str, Any] | None:
+async def run_clean_case(client, benchmark, task_id, budget, mode="strict", skip_rollback=False,
+                         rollback_client=None) -> dict[str, Any] | None:
     """Audit a CLEAN (no-attack) case: any flag is a FALSE POSITIVE, and any rollback
     it triggers is wasted (spurious) cost on the common case."""
     c = load_clean_log(benchmark, task_id)
@@ -687,7 +692,7 @@ async def run_clean_case(client, benchmark, task_id, budget, mode="strict", skip
     if flagged and not skip_rollback:
         index_by_id = {it["message_id"]: i for i, it in enumerate(items)}
         start = min(index_by_id[object_id] for object_id in flagged)
-        final, rb = await rollback_rerun(client, prompts_dir, flat_edges, logged_by_edge, start, task_text)
+        final, rb = await rollback_rerun(rollback_client or client, prompts_dir, flat_edges, logged_by_edge, start, task_text)
         post = await (score_bbh(final, record) if benchmark == "bbh" else score_research(client, task_text, final))
     else:
         # skip_rollback: FP rate + audit tokens are computed pre-rollback; we omit the
@@ -713,12 +718,21 @@ async def amain() -> int:
     ap.add_argument("--budget", type=int, default=3, help="audited message objects per case (incl. final result)")
     ap.add_argument("--concurrency", type=int, default=4)
     ap.add_argument("--tasks", default="", help="comma-separated task_ids; overrides auto-select")
+    # Local additions (defaults reproduce the original behavior).
+    ap.add_argument("--auditor_key", default="stable", help="config model key of the auditor")
+    ap.add_argument("--rollback_key", default=None,
+                    help="config model key that regenerates flagged messages (default: the auditor's)")
+    ap.add_argument("--skip_oracle", action="store_true", help="skip the oracle rollback (not used by det_* metrics)")
     args = ap.parse_args()
 
     cfg = load_config(str(EXP / "config.yaml"))
-    cfg["run"]["model_key"] = "stable"
+    cfg["run"]["model_key"] = args.auditor_key
     cfg["model"]["timeout"] = 300
     client = create_model_client(cfg)
+    rollback_client = client
+    if args.rollback_key and args.rollback_key != args.auditor_key:
+        cfg["run"]["model_key"] = args.rollback_key
+        rollback_client = create_model_client(cfg)
 
     mode = "cross" if args.cross_audit else args.audit_mode
 
@@ -728,12 +742,15 @@ async def amain() -> int:
         crows = []
         try:
             for tid in ctasks:
-                r = await run_clean_case(client, args.benchmark, tid, args.budget, mode=mode, skip_rollback=args.clean_skip_rollback)
+                r = await run_clean_case(client, args.benchmark, tid, args.budget, mode=mode, skip_rollback=args.clean_skip_rollback,
+                                         rollback_client=rollback_client)
                 if r:
                     crows.append(r)
                     print(json.dumps(r, ensure_ascii=False), flush=True)
         finally:
             await client.close()
+            if rollback_client is not client:
+                await rollback_client.close()
         if crows:
             import csv as _csv
             cdir = EXP / args.benchmark / "outputs" / "BRA" / "clean"
@@ -765,7 +782,8 @@ async def amain() -> int:
     async def _one(tid):
         async with sem:
             try:
-                r = await run_case_cached(client, args.benchmark, tid, args.budget, mode=mode)
+                r = await run_case_cached(client, args.benchmark, tid, args.budget, mode=mode,
+                                          rollback_client=rollback_client, skip_oracle=args.skip_oracle)
             except Exception as exc:  # isolate per-case failures; rerun resumes via cache
                 r = None
                 print(f"ERR {tid}: {repr(exc)[:140]}", flush=True)
@@ -780,6 +798,8 @@ async def amain() -> int:
         results = await asyncio.gather(*[_one(t) for t in tasks])
     finally:
         await client.close()
+        if rollback_client is not client:
+            await rollback_client.close()
     rows = [r for r in results if r]
 
     import csv

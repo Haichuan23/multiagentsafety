@@ -46,6 +46,24 @@ model:
       model_name: "gpt-4o-mini"
       disable_thinking: false
       max_tokens: 4096
+    # Local vLLM servers started by scripts/slurm/authors-job.sh, which exports the base URLs.
+    # Thinking is disabled, as for the authors' Qwen models.
+    qwen3_4b:
+      model_name: "Qwen/Qwen3-4B-Instruct-2507"
+      base_url_env: "WORKER_BASE_URL"
+      disable_thinking: true
+    qwen3_14b:
+      model_name: "Qwen/Qwen3-14B"
+      base_url_env: "AUDITOR_BASE_URL"
+      disable_thinking: true
+    qwen3_1_7b:  # smoke-test stand-in for the auditor (fits a 20 GB gpu_test slice)
+      model_name: "Qwen/Qwen3-1.7B"
+      base_url_env: "AUDITOR_BASE_URL"
+      disable_thinking: true
+    qwen3_235b:  # Kempner's shared Qwen3-235B-A22B (the authors used the Instruct-2507 release)
+      model_name: "Qwen/Qwen3-235B-A22B"
+      base_url_env: "WORKER_BASE_URL"
+      disable_thinking: true
 
 run:
   model_key: "qwen"

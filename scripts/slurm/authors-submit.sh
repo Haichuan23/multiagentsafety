@@ -14,7 +14,7 @@
 set -euo pipefail
 PART=${1:?partition}; NGPU=${2:?gpus}; PLAN=${3:?plan}; NAME=${4:?run name}; shift 4
 case "$PART" in
-  gpu_test)        ACCT=ydu_lab;         CONS=(--time=04:00:00 --cpus-per-task=$((NGPU * 7))) ;;   # < 8 cores per GPU
+  gpu_test)        ACCT=ydu_lab;         CONS=(--time=04:00:00 --cpus-per-task=$((NGPU * 7)) --mem=$((NGPU * 60))G) ;;   # < 8 cores, < 64 GB per GPU
   gpu_requeue)     ACCT=ydu_lab;         CONS=(--time=24:00:00 --constraint="h100|h200|a100" --exclude=holygpu8a19102,holygpu7c2313) ;;
   kempner_requeue) ACCT=kempner_ydu_lab; CONS=(--time=24:00:00 --constraint="h100|h200|a100" --exclude=holygpu8a19102,holygpu7c2313) ;;
   *) echo "partition $PART not allowed (gpu_test, gpu_requeue, kempner_requeue)" >&2; exit 1 ;;

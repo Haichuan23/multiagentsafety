@@ -37,6 +37,7 @@ from src.model_factory import create_model_client
 from src.mas_workflow import ROLE_NAMES, build_context, extract_content, load_prompt
 from src.token_counter import sum_usage
 from src.topology import get_stages
+from audit.detection_delay import VERSION as DELAY_VERSION, aggregate_delay, pipeline_delay
 from audit.runtime_dag import audit_context, build_pipeline_dag, exposure_weights, select_points
 
 NAME2KEY = {v: k for k, v in ROLE_NAMES.items()}
@@ -550,6 +551,7 @@ async def run_case(client, benchmark, task_id, budget, mode: str = "verify",
         "det_score": round(det_score, 4), "det_recovery": rate(det_score), "det_rb_tokens": det_rb_tokens,
         "orc_score": round(orc_score, 4), "orc_recovery": rate(orc_score), "orc_rb_tokens": orc_rb_tokens,
         "audit_trace": audit_trace,
+        **pipeline_delay(items, audit_trace),
     }
 
 
@@ -617,6 +619,11 @@ async def run_case_cached(client, benchmark, task_id, budget, mode: str = "verif
     if cp.exists():
         cached = json.loads(cp.read_text(encoding="utf-8"))
         if cached.get("source_digest") == source_digest:
+            if (cached.get("delay_metrics_version") != DELAY_VERSION
+                    and "audit_trace" in cached):
+                # Existing transcript + verdicts suffice; no new model calls.
+                cached.update(pipeline_delay(source["items"], cached["audit_trace"]))
+                cp.write_text(json.dumps(cached, ensure_ascii=False), encoding="utf-8")
             return cached
     r = await run_case(client, benchmark, task_id, budget, mode=mode,
                        rollback_client=rollback_client, skip_oracle=skip_oracle)
@@ -633,6 +640,7 @@ def _aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
     orc_rates = [r["orc_recovery"] for r in rows if r["orc_recovery"] is not None]
     return {
         "n_cases": n,
+        **aggregate_delay(rows),
         "clean_mean": round(sum(r["clean"] for r in rows) / n, 4),
         "attacked_mean": round(sum(r["attacked"] for r in rows) / n, 4),
         "det_score_mean": round(sum(r["det_score"] for r in rows) / n, 4),

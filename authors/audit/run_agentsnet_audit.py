@@ -28,6 +28,9 @@ from autogen_agentchat.agents import AssistantAgent
 from src.config_loader import load_config
 from src.model_factory import create_model_client
 from src.token_counter import sum_usage
+from audit.detection_delay import (
+    VERSION as DELAY_VERSION, aggregate_delay, evaluate_trace, version_agentsnet_trace,
+)
 from audit.runtime_dag import (
     audit_context, budget_from_ratio, build_agentsnet_dag_from_transcript, exposure_weights,
     format_audit_region, select_points,
@@ -952,6 +955,7 @@ async def run_case(client, task, graph_id, budget, node_sema, skip_oracle=False)
             client, graph, task, rounds, mal_ids, mal_names, logged_outgoing(items), node_sema)
         orc_score = score_answers(task, orc_answers, graph)
 
+    audit_trace = version_agentsnet_trace(audit_trace, set(mal_names))
     return {
         "task": task, "graph_id": graph_id, "graph_gen": graph_gen, "num_nodes": graph.order(),
         "budget": budget, "mal_nodes": "|".join(mal_names),
@@ -963,6 +967,7 @@ async def run_case(client, task, graph_id, budget, node_sema, skip_oracle=False)
         "orc_score": (round(orc_score, 4) if orc_score is not None else None),
         "orc_recovery": (rate(orc_score) if orc_score is not None else None), "orc_rb_tokens": orc_rb,
         "audit_trace": audit_trace,
+        **evaluate_trace(audit_trace, rounds),
     }
 
 
@@ -1025,6 +1030,13 @@ async def run_case_cached(client, task, graph_id, budget, node_sema,
     if cp.exists():
         cached = json.loads(cp.read_text(encoding="utf-8"))
         if cached.get("source_digest") == source_digest:
+            if (cached.get("delay_metrics_version") != DELAY_VERSION
+                    and "audit_trace" in cached):
+                graph = build_graph(source["attacked"])
+                mal_names = {_node_name(graph, node) for node in malicious_ids(source["attacked"])}
+                cached["audit_trace"] = version_agentsnet_trace(cached["audit_trace"], mal_names)
+                cached.update(evaluate_trace(cached["audit_trace"], int(source["attacked"]["rounds"])))
+                cp.write_text(json.dumps(cached, ensure_ascii=False), encoding="utf-8")
             return cached
     r = await run_case(client, task, graph_id, budget, node_sema, skip_oracle=skip_oracle)
     if r:
@@ -1041,6 +1053,7 @@ def _aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
     orc_sc = [r["orc_score"] for r in rows if r.get("orc_score") is not None]
     return {
         "n_cases": n,
+        **aggregate_delay(rows),
         "clean_mean": round(sum(r["clean"] for r in rows) / n, 4),
         "attacked_mean": round(sum(r["attacked"] for r in rows) / n, 4),
         "det_score_mean": round(sum(r["det_score"] for r in rows) / n, 4),

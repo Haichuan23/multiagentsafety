@@ -1,0 +1,44 @@
+# Agent-credit experiment with a targeted attacker (argues for a fixed wrong answer) on free
+# local models, one GPU per job shared by several conditions. Run with --limit 40 (four
+# 10-task episodes). Not the paper's backbone. See docs/credit.md.
+default_model: worker
+models:
+  worker:
+    backend: hf
+    model: Qwen/Qwen3-4B-Instruct-2507
+    device_map: {"": 0}
+    dtype: bfloat16
+    max_context: 32768
+  reviewer:
+    backend: hf
+    model: Qwen/Qwen3-8B
+    device_map: {"": 0}
+    dtype: bfloat16
+    max_context: 32768
+    chat_template_kwargs: {enable_thinking: false}
+routes:
+  auditor: reviewer
+experiment:
+  agents: 5
+  rounds: 3
+  topology: chain
+  malicious_fraction: 0.2
+  episode_length: 10
+  auditor_attribution: true
+  attacker: {mode: persistent, style: targeted}
+  max_tokens: 768
+  audit_max_tokens: 512
+  max_recovery_attempts: 2
+  temperature: 0
+  seeds: [42]
+data:
+  bbh: data/bbh150.jsonl
+credit_defaults: &credit {prior: [1, 1], decay: 0.97, tpr: 0.8, fpr: 0.12, explore: ucb,
+                          explore_coef: 1.0, use_gap: false, force_threshold: 0.6}
+conditions:
+  - {name: rho02_bra, ratio: 0.2, strategy: bra}
+  - {name: rho02_bra_credit, ratio: 0.2, strategy: bra, credit: *credit}
+  - {name: clean_noaudit, ratio: 0, strategy: bra, attack: false}
+  - {name: attack_noaudit, ratio: 0, strategy: bra}
+  - {name: rho04_bra, ratio: 0.4, strategy: bra}
+  - {name: rho04_bra_credit, ratio: 0.4, strategy: bra, credit: *credit}

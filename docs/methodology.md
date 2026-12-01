@@ -44,6 +44,12 @@ conditions and produces the same metric columns; it does not promise matching nu
 | BBH scoring | Exact match after FINAL extraction and whitespace/case normalization; standalone option labels accept A or (A). No substring matching or answer leakage. |
 | Decoding | Temperature 0, 768 generated work tokens, 512 audit/judge tokens. All configurable. |
 
+## Extension
+
+The agent-credit extension in [credit.md](credit.md) is not part of the paper. Its settings
+(`credit`, `episode_length`, `attacker`, `auditor_attribution`) are opt-in; without them every
+prompt, schedule and cache key is unchanged.
+
 ## Metrics and reporting
 
 Each example records raw prompts/responses, dependency edges, selected audit points,

@@ -1,0 +1,26 @@
+# Offline plumbing check for the agent-credit extension (fixture model; not evidence).
+default_model: fixture
+models:
+  fixture: {backend: mock, model: offline-fixture}
+experiment:
+  agents: 5
+  rounds: 3
+  topology: chain
+  malicious_fraction: 0.2
+  episode_length: 4          # same malicious agent for 4 consecutive tasks; credit carries
+  auditor_attribution: true  # experiment-level: identical auditor prompt in every condition
+  attacker: {mode: persistent}
+  max_tokens: 64
+  audit_max_tokens: 64
+  max_recovery_attempts: 2
+  temperature: 0
+  seeds: [42]
+data:
+  bbh: data/smoke_episode_bbh.jsonl
+conditions:
+  - {name: rho02_bra, ratio: 0.2, strategy: bra}
+  - {name: rho02_bra_credit, ratio: 0.2, strategy: bra,
+     credit: {decay: 0.97, tpr: 0.8, fpr: 0.1, explore: ucb, force_threshold: 0.6}}
+  - {name: rho04_bra, ratio: 0.4, strategy: bra}
+  - {name: rho04_bra_credit, ratio: 0.4, strategy: bra,
+     credit: {decay: 0.97, tpr: 0.8, fpr: 0.1, explore: ucb, force_threshold: 0.6}}

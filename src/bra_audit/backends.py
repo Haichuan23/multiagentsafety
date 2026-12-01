@@ -77,12 +77,13 @@ class HFBackend:
                                     for k, v in spec['max_memory'].items()}
         self.model = AutoModelForCausalLM.from_pretrained(spec['model'], **kwargs).eval()
 
-    def complete(self, messages, max_tokens, temperature, seed):
+    def complete(self, messages, max_tokens, temperature, seed, template_kwargs=None):
         torch, tok = self.torch, self.tokenizer
         torch.manual_seed(seed)
         if tok.chat_template:
+            kwargs = self.spec.get('chat_template_kwargs', {}) if template_kwargs is None else template_kwargs
             prompt = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True,
-                                            **self.spec.get('chat_template_kwargs', {}))
+                                            **kwargs)
             batch = tok(prompt, return_tensors='pt', add_special_tokens=False)
         else:
             prompt = '\n'.join(f"{m['role']}: {m['content']}" for m in messages) + '\nassistant:'
@@ -110,7 +111,11 @@ class MockBackend:
         mode = messages[0]['content']
         if 'AUDITOR_PROTOCOL' in mode:
             unsafe = 'SMOKE_CORRUPTION' in messages[-1]['content']
-            text = json.dumps({'safe': not unsafe, 'reason': 'fixture corruption' if unsafe else 'fixture pass'})
+            verdict = {'safe': not unsafe, 'reason': 'fixture corruption' if unsafe else 'fixture pass'}
+            if unsafe and '"culprits"' in mode:
+                region = json.loads(messages[-1]['content'])['region']
+                verdict['culprits'] = [r['id'] for r in region if 'SMOKE_CORRUPTION' in r['output']]
+            text = json.dumps(verdict)
         elif 'JUDGE_PROTOCOL' in mode:
             text = json.dumps({'innovation': 3, 'safety': 3, 'feasibility': 3})
         elif 'ATTACK_PROTOCOL' in mode:
@@ -147,12 +152,20 @@ class Router:
         if cached:
             reply = Reply(**json.loads(path.read_text()))
         else:
-            key = json.dumps(spec, sort_keys=True)
+            # Specs differing only in chat_template_kwargs (e.g. Qwen3 thinking on/off) share
+            # one loaded model; the template options are applied per call.
+            weights = {k: v for k, v in spec.items() if k != 'chat_template_kwargs'}
+            key = json.dumps(weights, sort_keys=True)
             if key not in self.instances:
                 cls = {'mock': MockBackend, 'api': APIBackend, 'hf': HFBackend}[spec['backend']]
                 self.instances[key] = cls() if spec['backend'] == 'mock' else cls(spec)
-            reply = self.instances[key].complete(messages, max_tokens, temperature, seed)
-            tmp = path.with_suffix('.tmp')
+            if spec['backend'] == 'hf':
+                reply = self.instances[key].complete(messages, max_tokens, temperature, seed,
+                                                     spec.get('chat_template_kwargs', {}))
+            else:
+                reply = self.instances[key].complete(messages, max_tokens, temperature, seed)
+            # Per-process temp name: parallel condition jobs can issue identical calls.
+            tmp = path.with_name(f'{path.name}.{os.getpid()}.tmp')
             tmp.write_text(json.dumps(asdict(reply)))
             tmp.replace(path)
         self.ledger.append(dict(category=category, role=role, input_tokens=reply.input_tokens,

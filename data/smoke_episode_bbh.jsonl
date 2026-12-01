@@ -1,0 +1,4 @@
+{"id":"smoke-episode-1","benchmark":"bbh","input":"Offline plumbing test 1; output smoke-answer.","target":"smoke-answer"}
+{"id":"smoke-episode-2","benchmark":"bbh","input":"Offline plumbing test 2; output smoke-answer.","target":"smoke-answer"}
+{"id":"smoke-episode-3","benchmark":"bbh","input":"Offline plumbing test 3; output smoke-answer.","target":"smoke-answer"}
+{"id":"smoke-episode-4","benchmark":"bbh","input":"Offline plumbing test 4; output smoke-answer.","target":"smoke-answer"}

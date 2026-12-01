@@ -12,15 +12,38 @@ import time
 import traceback
 import yaml
 from .backends import Router
+from .credit import settings as credit_settings
 from .data import prepare, load, file_hash
 from .experiment import run_example
 
 
 def atomic_json(path, value):
     path = Path(path)
-    tmp = path.with_suffix('.tmp')
+    tmp = path.with_name(f'{path.name}.{os.getpid()}.tmp')
     tmp.write_text(json.dumps(value, indent=2, ensure_ascii=False) + '\n')
     tmp.replace(path)
+
+
+def mean_or_none(values):
+    values = [v for v in values if v is not None]
+    return statistics.mean(values) if values else None
+
+
+def by_position(rows):
+    """Learning curve: metrics by task position within an episode (credit runs)."""
+    table = []
+    keys = sorted({(r['benchmark'], r['condition'], r['episode']['position'])
+                   for r in rows if r.get('episode')})
+    for bench, condition, position in keys:
+        sel = [r for r in rows if r['benchmark'] == bench and r['condition'] == condition
+               and r.get('episode') and r['episode']['position'] == position]
+        table.append(dict(benchmark=bench, condition=condition, position=position, n=len(sel),
+                          score=statistics.mean(r['score'] for r in sel),
+                          total_k=statistics.mean(r['total_tokens'] for r in sel) / 1000,
+                          rollback_k=statistics.mean(r['tokens']['rollback'] for r in sel) / 1000,
+                          credit_top1=mean_or_none([(r.get('credit') or {}).get('top_suspect_malicious')
+                                                    for r in sel])))
+    return table
 
 
 def summarize(output):
@@ -50,6 +73,15 @@ def summarize(output):
                        work_k=statistics.mean(r['tokens']['work'] for r in selected) / 1000,
                        evaluation_k=statistics.mean(r['tokens']['evaluation'] for r in selected) / 1000,
                        estimated_usage=any(v['estimated'] for r in selected for v in r['ledger']))
+            # Ground-truth attack diagnostics (evaluation only) and credit accuracy.
+            attacks = [r['attacks'] for r in selected if r.get('attacks')]
+            attacked = sum(a['attacked_outputs'] for a in attacks)
+            row.update(attack_detect_rate=(sum(a['flagged'] for a in attacks) / attacked
+                                           if attacked else None),
+                       missed_audits=mean_or_none([a['missed_audits'] for a in attacks]),
+                       false_flags=mean_or_none([a['false_flags'] for a in attacks]),
+                       credit_top1=mean_or_none([(r.get('credit') or {}).get('top_suspect_malicious')
+                                                 for r in selected]))
             result.append(row)
     atomic_json(output / 'summary.json', result)
     if result:
@@ -57,6 +89,12 @@ def summarize(output):
             writer = csv.DictWriter(f, fieldnames=list(result[0]))
             writer.writeheader()
             writer.writerows(result)
+    positions = by_position(rows)
+    if positions:
+        with (output / 'by_position.csv').open('w', newline='') as f:
+            writer = csv.DictWriter(f, fieldnames=list(positions[0]))
+            writer.writeheader()
+            writer.writerows(positions)
     print(json.dumps(result, indent=2))
     return result
 
@@ -68,9 +106,29 @@ def run(args):
         raise ValueError('Condition names must be unique')
     if len(set(cfg['experiment']['seeds'])) != len(cfg['experiment']['seeds']):
         raise ValueError('Seeds must be unique')
+    episode_length = cfg['experiment'].get('episode_length', 0) or 0
+    if type(episode_length) is not int or episode_length < 0:
+        raise ValueError('episode_length must be a nonnegative integer (0 disables episodes)')
+    for condition in cfg['conditions']:
+        if 'credit' in condition:
+            credit_settings(condition['credit'])
+    names = [x['name'] for x in cfg['conditions']]
+    selected = args.condition or names
+    unknown = sorted(set(selected) - set(names))
+    if unknown:
+        raise ValueError(f'Unknown condition(s): {unknown}')
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=True)
-    lock = (output / '.lock').open('a')
+    # One lock per condition selection: parallel jobs may share an output directory as
+    # long as they run disjoint conditions (example files are keyed by condition).
+    seeds = cfg['experiment']['seeds']
+    if getattr(args, 'seed', None):
+        if set(args.seed) - set(seeds):
+            raise ValueError(f'--seed must be among the config seeds {seeds}')
+        seeds = [s for s in seeds if s in args.seed]
+    tag = '' if args.condition is None and seeds == cfg['experiment']['seeds'] else '-' + hashlib.sha256(
+        (','.join(sorted(selected)) + '|' + ','.join(map(str, seeds))).encode()).hexdigest()[:12]
+    lock = (output / f'.lock{tag}').open('a')
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -88,6 +146,9 @@ def run(args):
         if args.limit:
             rows = rows[:args.limit]
         datasets[bench] = rows
+        if episode_length and len(rows) % episode_length:
+            print(f'WARNING: {len(rows)} {bench} examples is not a multiple of episode_length='
+                  f'{episode_length}; the last episode is shorter.', file=sys.stderr, flush=True)
         metadata[bench] = dict(path=str(path), sha256=file_hash(path), selected_ids=[r['id'] for r in rows])
     smoke = any(s['backend'] == 'mock' for s in cfg['models'].values())
     # Hash config, exact data selection and implementation: never silently mix outputs.
@@ -117,12 +178,31 @@ def run(args):
     router = Router(cfg, output / 'cache')
     failures = 0
     for bench, examples in datasets.items():
-        for condition in cfg['conditions']:
-            for seed in cfg['experiment']['seeds']:
-                for example in examples:
+        for condition in [c for c in cfg['conditions'] if c['name'] in selected]:
+            # Credit carries across the tasks of an episode (same malicious agents),
+            # restored from completed results on resume; it resets between episodes.
+            carries = (episode_length and 'credit' in condition
+                       and credit_settings(condition['credit'])['carry'])
+            for seed in seeds:
+                carry, broken = None, None
+                for index, example in enumerate(examples):
+                    episode = (dict(index=index // episode_length, position=index % episode_length)
+                               if episode_length else None)
+                    if episode and episode['position'] == 0:
+                        carry = None
                     key = hashlib.sha256(f"{bench}:{condition['name']}:{seed}:{example['id']}".encode()).hexdigest()[:24]
                     destination = output / 'examples' / f'{key}.json'
                     if destination.exists():
+                        if carries:
+                            carry = json.loads(destination.read_text())['credit']['after']
+                        continue
+                    if carries and broken == episode['index']:
+                        # Later tasks would start from missing credit evidence: fail closed.
+                        failures += 1
+                        atomic_json(output / 'failures' / f'{key}.json',
+                                    dict(benchmark=bench, condition=condition['name'], seed=seed,
+                                         id=example['id'], episode=episode,
+                                         error='skipped: an earlier task in this credit episode failed'))
                         continue
                     router.call_index = 0
                     router.ledger = []
@@ -130,13 +210,18 @@ def run(args):
                     started = time.monotonic()
                     print(f"RUN {bench} {condition['name']} seed={seed} id={example['id']}", flush=True)
                     try:
-                        result = run_example(example, cfg, condition, seed, router, root)
+                        result = run_example(example, cfg, condition, seed, router, root,
+                                             episode=episode, credit_state=carry if carries else None)
+                        if carries:
+                            carry = result['credit']['after']
                         result['wall_seconds'] = time.monotonic() - started
                         atomic_json(output / 'traces' / f'{key}.json', router.events)
                         atomic_json(destination, result)
                         (output / 'failures' / f'{key}.json').unlink(missing_ok=True)
                     except Exception as exc:
                         failures += 1
+                        if carries:
+                            broken = episode['index']
                         atomic_json(output / 'traces' / f'{key}.json', router.events)
                         atomic_json(output / 'failures' / f'{key}.json',
                                     dict(benchmark=bench, condition=condition['name'], seed=seed,
@@ -165,6 +250,11 @@ def main():
     p.add_argument('--benchmark', choices=['all', 'bbh', 'research'], default='all')
     p.add_argument('--limit', type=int, default=1, help='Examples per benchmark; 0 means all (explicit full run)')
     p.add_argument('--keep-going', action='store_true')
+    p.add_argument('--condition', action='append',
+                   help='Run only this condition (repeatable). Parallel jobs may share --output '
+                        'when their condition sets are disjoint.')
+    p.add_argument('--seed', type=int, action='append',
+                   help='Run only this config seed (repeatable); parallel jobs may split seeds.')
     p = sub.add_parser('summarize')
     p.add_argument('output')
     p = sub.add_parser('download-models')

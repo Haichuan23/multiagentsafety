@@ -9,6 +9,9 @@
 Message-level detection delay evaluation (ADD and graph-weighted ADD) for the authors'
 implementation: [definitions, timing, and usage](docs/detection-delay.md).
 
+Whole-region certificate reuse (`bra_reuse`) in the reconstruction runner:
+[method, scope, and offline smoke configuration](docs/certificate-reuse.md).
+
 An independent, runnable reconstruction of the supplied paper's audit-budget ablation.
 It supports BBH and MultiAgentBench-Research, local Hugging Face models on GPU(s),
 OpenAI-compatible API endpoints, or a mixture with per-agent model routing.

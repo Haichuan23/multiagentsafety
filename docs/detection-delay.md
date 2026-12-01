@@ -17,16 +17,21 @@ first successful detection round. The primary ADD numerator is
 `sum_t |M_t \ D_t|` when D_t includes audits completed at t. Detection in the
 birth round costs zero; a message never detected costs T-s(v)+1.
 
-GW-ADD accumulates `1 + number_of_distinct_direct_children_visible_at_t` for each
-undetected malicious message at each t, then divides by the same |M_T|. Children
-are message objects in the logged causal DAG, not all descendants, agent degree,
-or future outputs. A child appearing later increases the weight only from that
-time onward. Historical nodes and edges remain in the evaluation graph even if
+GW-ADD accumulates `1 + number_of_distinct_descendants_visible_at_t` for each
+undetected malicious message at each t, then divides by the same |M_T|.
+Descendants are message objects reachable in the logged causal DAG;
+each descendant is counted once, even when multiple paths reach it. This matches
+the paper's TopoImpact: self plus all strict descendants, rather than direct
+children or agent degree. A descendant appearing later increases the weight only
+from that time onward. Accumulation stops at detection or the run horizon; future
+descendants never change past waiting costs. Historical nodes and edges remain
+in the evaluation graph even if
 execution subsequently replaces them. Consequently GW-ADD can equal ADD for
-messages detected before their children become visible.
+messages detected before their descendants become visible.
 
 The general `detection_delay()` function also accepts agent IDs and arbitrary
-time-varying child sets, but the integrated paper runners use message IDs.
+time-varying direct-child adjacency maps (from which it computes reachability),
+but the integrated paper runners use message IDs.
 
 ## What constitutes detection
 
@@ -66,7 +71,9 @@ These metrics do not fix that modeling limitation. The two runners also have
 different clocks and output populations; compare policies within the same
 benchmark and horizon rather than pooling their raw delays.
 
-Existing matching-source `dagv2` caches with audit traces are upgraded locally
+Metric version 2 replaces version 1's direct-child weighting with descendant
+weighting. Mixed-version results are rejected by aggregation. Existing
+matching-source `dagv2` caches with audit traces are upgraded locally
 without model calls. AgentsNet message generations are reconstructed from logged
 rollback boundaries and affected agents. Caches without traces cannot supply
 these metrics; aggregation explicitly reports them unavailable.
@@ -105,6 +112,6 @@ Validation (from `authors/`, with the authors' dependencies installed):
 python -m unittest discover -s audit/tests -v
 ```
 
-The tests cover censoring, same-round detection, later arrivals, changing direct
-children, downstream region alarms, replacement generations, offline audit
+The tests cover censoring, same-round detection, later arrivals, growing
+descendant sets, shared descendants, downstream region alarms, replacement generations, offline audit
 timing, micro aggregation, and the existing scheduler/recovery integration.

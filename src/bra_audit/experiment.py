@@ -1,4 +1,5 @@
 import json
+import hashlib
 import math
 from pathlib import Path
 import random
@@ -45,7 +46,7 @@ def validate_condition(cfg, condition):
         for tier in condition['tiers']:
             if 'recall' not in cfg.get('tiers', {}).get(tier, {}):
                 raise ValueError(f"{condition['name']}: tier {tier} needs a calibrated recall")
-    elif condition['strategy'] not in ('bra', 'random'):
+    elif condition['strategy'] not in ('bra', 'bra_reuse', 'random'):
         raise ValueError(f"unknown scheduler: {condition['strategy']}")
 
 
@@ -63,6 +64,8 @@ def run_example(example, cfg, condition, seed, router, root):
     graph = nx.DiGraph()
     outputs = {}
     trusted = set()
+    certificates = {}
+    reuse = condition['strategy'] == 'bra_reuse'
     last_audit = {i: 0 for i in range(n)}
     audit_log = []
     audit_calls = rollback_calls = 0
@@ -75,6 +78,11 @@ def run_example(example, cfg, condition, seed, router, root):
         return f'auditor_{tier}' if tier else 'auditor'
     max_tokens = exp.get('max_tokens', 768)
     temperature = exp.get('temperature', 0)
+
+    def fingerprint(node):
+        version = dict(output=outputs[node],
+                       parents={p: outputs[p] for p in sorted(graph.predecessors(node))})
+        return hashlib.sha256(json.dumps(version, sort_keys=True).encode()).hexdigest()
 
     def generate(node, recovering=False, feedback=''):
         agent = graph.nodes[node]['agent']
@@ -100,6 +108,11 @@ def run_example(example, cfg, condition, seed, router, root):
         nonlocal audit_calls
         audit_calls += 1
         boundaries = {p for u in region for p in graph.predecessors(u) if p not in region}
+        if reuse:
+            for boundary in boundaries:
+                if (boundary not in certificates or
+                        certificates[boundary]['sha256'] != fingerprint(boundary)):
+                    raise RuntimeError(f'Stale or missing certificate: {boundary}')
         prompt = dict(task=example['input'], endpoint=node,
                       trusted_inputs={p: outputs[p] for p in sorted(boundaries)},
                       region=[dict(id=u, parents=list(graph.predecessors(u)), output=outputs[u])
@@ -145,7 +158,7 @@ def run_example(example, cfg, condition, seed, router, root):
                                  mandatory, condition.get('final_tier'))
         else:
             chosen = select(graph, candidates, ratio, r, last_audit, condition['strategy'], mandatory=mandatory,
-                            rng=random.Random(f"{seed}:{example['id']}:{r}:placement"))
+                            rng=random.Random(f"{seed}:{example['id']}:{r}:placement"), trusted=trusted)
             plan = {v: condition.get('auditor') for v in chosen}
         audit_log.append(dict(round=r, selected=sorted(plan), tiers={v: plan[v] for v in sorted(plan)},
                               budget=math.ceil(ratio*n)))
@@ -181,15 +194,26 @@ def run_example(example, cfg, condition, seed, router, root):
                     if affected == before:
                         break
                 for agent in {graph.nodes[u]['agent'] for u in invalidated}:
-                    last_audit[agent] = max((graph.nodes[u]['round'] for u in trusted
+                    last_audit[agent] = max(((certificates[u]['audit_round'] if reuse
+                                              else graph.nodes[u]['round']) for u in trusted
                                              if graph.nodes[u]['agent'] == agent), default=0)
+                for u in invalidated:
+                    certificates.pop(u, None)
+                if reuse and invalidated:
+                    audit_log.append(dict(invalidated=sorted(invalidated), cause=node))
                 for u in nx.topological_sort(graph):
                     if u in affected:
                         outputs[u] = generate(u, recovering=True, feedback=str(verdict.get('reason', '')))
                         rollback_calls += 1
                 verdict = audit(node, region, plan[node])
-            trusted.add(node)
-            last_audit[graph.nodes[node]['agent']] = r
+            verified = region if reuse else {node}
+            trusted.update(verified)
+            for u in verified:
+                last_audit[graph.nodes[u]['agent']] = r
+                if reuse:
+                    certificates[u] = dict(sha256=fingerprint(u), audit_round=r, audit_endpoint=node)
+            if reuse:
+                audit_log[-1]['certified'] = sorted(verified)
 
     final = outputs[candidates[-1]]
     ratings = None
@@ -227,4 +251,5 @@ def run_example(example, cfg, condition, seed, router, root):
                 audit_calls=audit_calls, rollback_calls=rollback_calls,
                 malicious_agents=sorted(malicious), audit_log=audit_log,
                 ledger=router.ledger, graph=dict(nodes=[dict(id=u, **graph.nodes[u]) for u in graph],
-                                               edges=list(graph.edges)), outputs=outputs)
+                                               edges=list(graph.edges)), outputs=outputs,
+                **(dict(certificates=certificates) if reuse else {}))

@@ -42,6 +42,30 @@ class DetectionDelayTests(unittest.TestCase):
         self.assertEqual(detection_delay(1, {"m": 1}, {"m": 2}, {1: {}})["add"], 1)
         self.assertIsNone(detection_delay(1, {}, {"false_alarm": 1}, {1: {}})["add"])
 
+    def test_descendants_grow_until_detection_or_horizon(self):
+        snapshots = {
+            1: {"m": ["b"]},
+            2: {"m": ["b"], "b": ["c"]},
+            3: {"m": ["b"], "b": ["c"], "c": ["d"]},
+            4: {"m": ["b"], "b": ["c"], "c": ["d"], "d": ["e"]},
+        }
+        detected = detection_delay(4, {"m": 1}, {"m": 3}, snapshots)
+        self.assertEqual(detected["add"], 2)
+        self.assertEqual(detected["gw_add"], 2 + 3)
+        missed = detection_delay(4, {"m": 1}, {}, snapshots)
+        self.assertEqual(missed["add"], 4)
+        self.assertEqual(missed["gw_add"], 2 + 3 + 4 + 5)
+
+    def test_diamond_counts_shared_descendant_once_in_trace(self):
+        nodes = [(key, key, key == "m") for key in ("m", "b", "c", "d")]
+        edges = [("m", "b"), ("m", "c"), ("b", "d"), ("c", "d")]
+        result = evaluate_trace([record(1, nodes, edges)], 2)
+        self.assertEqual(result["add"], 2)
+        self.assertEqual(result["gw_add"], 8)  # (self + 3 descendants) * 2
+        self.assertEqual(result["region_gw_add"], 8)
+        self.assertEqual(result["delay_metrics_version"], 2)
+        self.assertEqual(result["delay_weight"], "1_plus_visible_descendant_count")
+
     def test_invalid_time_data_is_not_silently_accepted(self):
         with self.assertRaises(ValueError):
             detection_delay(2, {"m": 1}, {}, {1: {}})
@@ -91,6 +115,8 @@ class DetectionDelayTests(unittest.TestCase):
         self.assertEqual(result["add"], 4/3)
         self.assertEqual(result["undetected_message_count"], 1)
         self.assertFalse(aggregate_delay([one, {}])["delay_metrics_available"])
+        legacy = dict(one, delay_metrics_version=1)
+        self.assertFalse(aggregate_delay([one, legacy])["delay_metrics_available"])
 
 
 if __name__ == "__main__":

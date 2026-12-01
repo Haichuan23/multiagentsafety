@@ -26,8 +26,37 @@ def exposure(graph, cuts, node_weights):
     return sum(sum(node_weights[u] for u in context(graph, v, cuts)) for v in graph)
 
 
+def certified_region(graph, audit_points, trusted=()):
+    """Projected whole-region certificates, conditional on every audit passing.
+
+    Planning projections never grant runtime trust. Existing certificates stop
+    backward traversal; a selected audit certifies only its inspected ancestors.
+    """
+    certified = set(trusted)
+    for node in nx.topological_sort(graph):
+        if node in audit_points:
+            certified.update(context(graph, node, certified))
+    return certified
+
+
+def reuse_exposure(graph, audit_points, node_weights, trusted=()):
+    # Certificates take effect AFTER their audit, never retroactively. The node
+    # IDs in the unrolled execution graph sort by round, then agent, matching
+    # actual execution. Include the audit endpoint's own inspection cost.
+    certified = set(trusted)
+    total = 0
+    for node in nx.lexicographical_topological_sort(graph):
+        if node in certified:
+            continue
+        region = context(graph, node, certified)
+        total += sum(node_weights[u] for u in region)
+        if node in audit_points:
+            certified.update(region)
+    return total
+
+
 def select(graph, candidates, ratio, round_index, last_audit, strategy='bra',
-           mandatory=None, rng=None):
+           mandatory=None, rng=None, trusted=()):
     if not 0 <= ratio <= 1:
         raise ValueError('audit ratio must be between zero and one')
     if not nx.is_directed_acyclic_graph(graph):
@@ -42,12 +71,14 @@ def select(graph, candidates, ratio, round_index, last_audit, strategy='bra',
     if strategy == 'random':
         chosen.update((rng or random.Random(0)).sample(
             [v for v in candidates if v not in chosen], budget - len(chosen)))
-    elif strategy == 'bra':
+    elif strategy in ('bra', 'bra_reuse'):
         w = weights(graph, round_index, last_audit)
+        objective = (lambda points: exposure(graph, points, w)) if strategy == 'bra' else (
+            lambda points: reuse_exposure(graph, points, w, trusted))
         while len(chosen) < budget:
-            old = exposure(graph, chosen, w)
+            old = objective(chosen)
             # Sorted iteration gives reproducible ties; recompute after every placement.
-            gains = [(old - exposure(graph, chosen | {v}, w), v)
+            gains = [(old - objective(chosen | {v}), v)
                      for v in candidates if v not in chosen]
             best = max(g for g, _ in gains)
             chosen.add(next(v for g, v in gains if g == best))

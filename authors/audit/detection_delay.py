@@ -11,7 +11,7 @@ import copy
 import json
 from pathlib import Path
 
-VERSION = 1
+VERSION = 2
 
 
 def version_agentsnet_trace(records, malicious_agents):
@@ -48,8 +48,10 @@ def version_agentsnet_trace(records, malicious_agents):
 def detection_delay(horizon, malicious_since, detected_at, children_by_time):
     """Evaluate the supplied ADD/GW-ADD equations on integer times 1..T.
 
-    children_by_time[t][v] lists distinct direct children visible at t. Every
-    time step must be present (an empty graph is {}). Detection at t is included
+    children_by_time[t][v] lists direct children visible at t. Weight is one
+    plus the number of distinct reachable descendants in that snapshot, counting
+    each descendant once even if multiple paths reach it. Every time step must
+    be present (an empty graph is {}). Detection at t is included
     in D_t, so same-tick detection costs zero. Missing detection costs T-s+1.
     Clean cases return null averages, with zero numerators and denominator.
     Nodes may be agents or messages; the paper adapters below use messages.
@@ -70,7 +72,16 @@ def detection_delay(horizon, malicious_since, detected_at, children_by_time):
             detected = detected_at.get(node)
             if born <= t and (detected is None or detected > t):
                 delay += 1
-                weighted += 1 + len(set(children_by_time[t].get(node, ())))
+                # Only the currently visible graph contributes. Stop accumulating
+                # after detection; future descendants cannot change past cost.
+                seen = {node}
+                stack = list(children_by_time[t].get(node, ()))
+                while stack:
+                    descendant = stack.pop()
+                    if descendant not in seen:
+                        seen.add(descendant)
+                        stack.extend(children_by_time[t].get(descendant, ()))
+                weighted += len(seen)
     count = len(malicious_since)
     detected_count = sum(detected_at.get(node) is not None and detected_at[node] <= horizon
                          for node in malicious_since)
@@ -136,7 +147,8 @@ def evaluate_trace(records, horizon):
                    detection_delay(horizon, malicious, region, snapshots).items()})
     result.update(delay_metrics_version=VERSION, delay_unit="message",
                   delay_horizon=horizon, delay_clock="post_audit_round",
-                  delay_children="observed_direct_message_children")
+                  delay_children="observed_distinct_message_descendants",
+                  delay_weight="1_plus_visible_descendant_count")
     return result
 
 

@@ -4,31 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Run explorer · Efficient Monitoring of Inter-Agent Messaging</title>
-<meta name="claude:search" content="An interactive step-through of logged runs of a three-round, seven-agent LLM workflow under attack. Step message by message to see which messages an auditor checks, what it reads and thinks, and when work is rolled back and regenerated. A workflow diagram beside a detail panel and a timeline; a run replay or trace viewer for multi-agent safety monitoring.">
+<meta name="claude:search" content="An interactive step-through of logged runs of a three-round, seven-agent LLM workflow under attack. Step round by round to see which messages an auditor checks, what it concludes, and when work is rewritten. A workflow diagram beside a short caption for each step; a run replay for multi-agent safety monitoring.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
   <div>
     <h1>Efficient Monitoring of Inter-Agent Messaging</h1>
-    <p class="sub">Run explorer: step through logged runs of a three-round, seven-agent LLM workflow under attack, and watch the auditor work.</p>
+    <p class="sub">Four real runs of a seven-agent LLM team with one compromised agent, step by step. Every message and auditor verdict is from our experiment logs.</p>
   </div>
   <p class="names">Alec Laprevotte · Haichuan Wang · Anagha Satish · <a href="https://github.com/Haichuan23/multiagentsafety">code</a></p>
 </header>
 
 <nav id="stories" class="stories" aria-label="Stories"></nav>
 
-<section class="task card" aria-label="Task">
-  <div class="task-q">
-    <div class="label">Question <span id="benchmark" class="muted"></span></div>
-    <div id="question" class="question"></div>
+<section class="task">
+  <div id="question" class="question"></div>
+  <div class="facts">
+    <span>Correct answer <b id="target"></b></span>
+    <span>Compromised <b id="attacked" class="red"></b></span>
+    <span id="viewing"></span>
   </div>
-  <div class="task-meta">
-    <div><span class="label">Correct answer</span><span id="target" class="value"></span></div>
-    <div><span class="label">Compromised agent</span><span id="attacked" class="value"></span></div>
-    <div class="setting"><label class="label" for="setting">Setting</label><select id="setting"></select></div>
-  </div>
-  <p id="blurb" class="blurb"></p>
 </section>
 
 <main class="main">
@@ -39,23 +35,12 @@
   <section class="card panel" id="panel" aria-live="polite"></section>
 </main>
 
-<footer class="controls card">
-  <div class="buttons">
-    <button id="first" title="First step (Home)" aria-label="First step">Start</button>
-    <button id="prev" title="Previous step (←)" aria-label="Previous step">← Back</button>
-    <button id="play" title="Play / pause (space)" aria-label="Play">Play</button>
-    <button id="next" title="Next step (→)" aria-label="Next step">Next →</button>
-    <button id="last" title="Last step (End)" aria-label="Last step">End</button>
-    <span id="counter" class="counter"></span>
-  </div>
-  <div class="timeline-wrap">
-    <div id="rounds" class="round-labels"></div>
-    <div id="timeline" class="timeline" role="list"></div>
-  </div>
+<footer class="controls">
+  <button id="prev" title="Previous step (←)">← Back</button>
+  <div id="dots" class="dots" role="list"></div>
+  <button id="next" class="primary" title="Next step (→)">Next →</button>
+  <button id="play" title="Play / pause (space)">Play</button>
 </footer>
-<p class="foot">Every message, audit selection, auditor input and auditor output shown here is logged from our
-  experiment (agents: Qwen3-32B; 150 BIG-Bench Hard tasks × 3 seeds per setting). Keys: ← → step,
-  space plays, 1–4 pick a story; click any box to read its message.</p>
 
 <script src="data.js"></script>
 <script src="app.js"></script>

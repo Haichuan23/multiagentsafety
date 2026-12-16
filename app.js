@@ -501,7 +501,7 @@
     $('#next').disabled = cur.step === n - 1;
     $('#last').disabled = cur.step === n - 1;
     const m = cur.inspect === null ? '' : `/m${cur.inspect}`;
-    history.replaceState(null, '', `#${story().key}/${cur.tag}/${cur.step + 1}${m}`);
+    try { history.replaceState(null, '', `#${story().key}/${cur.tag}/${cur.step + 1}${m}`); } catch (_) { /* sandboxed frame */ }
   }
   function go(i) {
     const n = run().steps.length;

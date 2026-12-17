@@ -50,7 +50,6 @@
   const fmt = (n) => Number(n).toLocaleString('en-US');
   const slotKey = (r, role) => `${r}:${role}`;
   const isDefault = () => cur.tag === story().default;
-  const attackedRun = () => cur.tag !== 'noaudit_clean';
   const size = (model) => D.models[model].size;
   const mark = (ok) => h('span', { class: ok ? 'ok' : 'bad' }, ok ? ' ✓' : ' ✗');
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -333,9 +332,9 @@
     const sto = story();
     const [stem, opts] = sto.question.split(/\nOptions:\n/);
     $('#question').replaceChildren(h('span', { class: 'qlabel' }, 'Question:'), ` “${stem.trim().replace(/"([^"]*)"/g, '‘$1’')}”`,
-      opts ? `\nOptions:  ${opts.replace(/\n(?=\([A-Z]\) )/g, '   ')}` : '');
-    $('#target').textContent = sto.target;
-    $('#attacked').textContent = attackedRun() ? NAMES[sto.attacked] : 'none';
+      // the correct option is shown in bold
+      ...(opts ? ['\nOptions:  ', ...opts.trim().split('\n').flatMap((o, i) =>
+        [i ? '   ' : '', o.startsWith(`${sto.target} `) ? h('b', {}, o) : o])] : []));
     const viewing = $('#viewing');
     viewing.replaceChildren('Auditor ', h('b', {}, run().label));
     if (!isDefault()) viewing.append(' · ', h('a', { onclick: () => openRun(sto.default, false) }, 'back to the story'));

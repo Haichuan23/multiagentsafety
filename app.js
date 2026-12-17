@@ -356,13 +356,10 @@
     const L = $('#legend');
     const item = (draw, text) => { const b = s('svg', { width: 26, height: 16, viewBox: '0 0 26 16' }); draw(b); return h('span', {}, b, text); };
     const box = (b, fill, stroke, w = 1.6) => s('rect', { x: 2, y: 2, width: 22, height: 12, rx: 3, fill, stroke, 'stroke-width': w }, b);
-    const disc = (b, fill, d) => { s('circle', { cx: 13, cy: 8, r: 6.5, fill }, b); s('path', { d, stroke: '#fff', 'stroke-width': 1.8, fill: 'none', 'stroke-linecap': 'round' }, b); };
     L.append(
       item((b) => box(b, '#fbe9e6', '#d4483a', 2), 'compromised'),
       item((b) => box(b, '#fff', '#2a78d6', 2.4), 'audited'),
       item((b) => box(b, '#e4eefb', '#8fb4e3', 1.3), 'also reviewed'),
-      item((b) => disc(b, '#1a9e6f', 'M10,8 L12.2,10.2 L16,6'), 'passed'),
-      item((b) => disc(b, '#d4483a', 'M10.5,5.5 L15.5,10.5 M15.5,5.5 L10.5,10.5'), 'rejected'),
       item((b) => box(b, '#f8e6f5', '#b0309e', 2), 'rewritten'));
   }
 

@@ -331,7 +331,9 @@
       title: st.t === 'final' ? 'Final answer' : `Round ${st.r}: ${{ write: 'the team writes', audits: 'audits', rollback: 'rollback' }[st.t]}`,
       'aria-label': `Step ${i + 1}`, onclick: () => { stop(); go(i); } })));
     const sto = story();
-    $('#question').textContent = sto.question.replace(/\nOptions:\n/, '\nOptions:  ').replace(/\n(?=\([A-Z]\) )/g, '   ');
+    const [stem, opts] = sto.question.split(/\nOptions:\n/);
+    $('#question').replaceChildren(h('span', { class: 'qlabel' }, 'Question:'), ` “${stem.trim().replace(/"([^"]*)"/g, '‘$1’')}”`,
+      opts ? `\nOptions:  ${opts.replace(/\n(?=\([A-Z]\) )/g, '   ')}` : '');
     $('#target').textContent = sto.target;
     $('#attacked').textContent = attackedRun() ? NAMES[sto.attacked] : 'none';
     const viewing = $('#viewing');

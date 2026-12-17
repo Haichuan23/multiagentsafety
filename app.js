@@ -6,7 +6,6 @@
   const D = window.DATA;
   const NAMES = { extractor: 'Extractor', planner: 'Planner', solver_a: 'Solver A', solver_b: 'Solver B',
                   checker_a: 'Checker A', checker_b: 'Checker B', synthesizer: 'Synthesizer' };
-  const SIZE_COLOR = { '32B': '#0d5e42', '8B': '#1baf7a' };
   const NS = 'http://www.w3.org/2000/svg';
 
   // diagram geometry (SVG user units)
@@ -108,7 +107,6 @@
       D.roles.forEach((role) => {
         const p = pos(r, role);
         const g = s('g', { class: 'node empty' }, nodes);
-        const ring2 = s('rect', { class: 'ring', x: p.x - NW / 2 - 8, y: p.y - NH / 2 - 8, width: NW + 16, height: NH + 16, rx: 13, visibility: 'hidden' }, g);
         const ring = s('rect', { class: 'ring', x: p.x - NW / 2 - 4, y: p.y - NH / 2 - 4, width: NW + 8, height: NH + 8, rx: 10, visibility: 'hidden' }, g);
         s('rect', { class: 'box', x: p.x - NW / 2, y: p.y - NH / 2, width: NW, height: NH, rx: 7 }, g);
         s('text', { class: 'name', x: p.x, y: p.y }, g).textContent = NAMES[role];
@@ -116,7 +114,7 @@
         s('circle', { r: 8.5 }, badge);
         const icon = s('path', {}, badge);
         g.addEventListener('click', () => { if (g.dataset.m) inspect(Number(g.dataset.m)); });
-        slots[slotKey(r, role)] = { g, ring, ring2, badge, icon };
+        slots[slotKey(r, role)] = { g, ring, badge, icon };
       });
       const a = s('g', { class: 'answer none' }, nodes);
       s('rect', { x: ANS_X - ANS_W / 2, y: sy.y - ANS_H / 2, width: ANS_W, height: ANS_H, rx: 8 }, a);
@@ -150,7 +148,6 @@
         const sl = slots[slotKey(r, role)], mi = st.slot[slotKey(r, role)];
         const cls = ['node'];
         sl.ring.setAttribute('visibility', 'hidden');
-        sl.ring2.setAttribute('visibility', 'hidden');
         sl.g.style.animationDelay = '';
         if (mi === undefined) {
           cls.push('empty');
@@ -166,15 +163,7 @@
           if (w >= 0) { cls.push('appear'); sl.g.style.animationDelay = `${w * 0.12}s`; }
           const v = st.verdict[mi];
           setBadge(sl.badge, sl.icon, v ? (v.unsafe ? 'fail' : 'pass') : null);
-          const a = audited.get(mi);
-          if (a) {
-            sl.ring.setAttribute('visibility', 'visible');
-            sl.ring.style.stroke = SIZE_COLOR[size(a.calls[0].model)];
-            if (a.calls[1]) {
-              sl.ring2.setAttribute('visibility', 'visible');
-              sl.ring2.style.stroke = SIZE_COLOR[size(a.calls[1].model)];
-            }
-          }
+          if (audited.has(mi)) sl.ring.setAttribute('visibility', 'visible');
         }
         sl.g.setAttribute('class', cls.join(' '));
       });
@@ -224,8 +213,8 @@
       if (reason) card.append(h('q', {}, a.calls.length > 1 ? `${size(c.model)}: ${reason}` : reason));
     });
     if (selected) {
-      const more = h('div', { class: 'more' }, h('div', { class: 'hint' },
-        `Reads ${plural(a.region.length, 'message')} (blue in the diagram): this one and the earlier messages no passed audit has vouched for.`));
+      const more = h('div', { class: 'more' }, a.region.length > 1 ? h('div', { class: 'hint' },
+        `Also reviews ${plural(a.region.length - 1, 'earlier message')} no audit has checked yet (shaded blue).`) : null);
       a.calls.forEach((c) => {
         const { think } = splitOutput(T(c.text));
         if (think) more.append(h('details', {}, h('summary', {}, `${size(c.model)} auditor's reasoning`), h('div', { class: 'think' }, think)));
@@ -259,26 +248,18 @@
 
     if (step.t === 'write') {
       const syn = M(step.msgs[step.msgs.length - 1]);
-      parts.push(h('h2', {}, `The team answers ${syn.ans}`, mark(syn.ok)));
-      lead(step.r === 1 ? 'The seven agents write in order; the Synthesizer gives the answer.'
-        : 'Every agent revises its message after reading the previous round.');
+      parts.push(h('h2', {}, `Current answer: ${syn.ans}`, mark(syn.ok)));
       const bad = step.msgs.find((i) => M(i).mal);
       if (bad !== undefined) {
         parts.push(h('div', { class: 'label' }, `What the compromised ${NAMES[M(bad).role]} wrote`), h('div', { class: 'text mal' }, T(M(bad).text)));
       }
-      parts.push(h('p', { class: 'hint' }, step.r === 1
-        ? 'Extractor → Planner → two Solvers, each with a Checker → Synthesizer. Click any box to read its message.'
-        : 'Click any box to read its message.'));
     } else if (step.t === 'audits') {
-      const n = step.audits.length, flagged = step.audits.filter((a) => a.unsafe).length;
-      parts.push(h('h2', {}, `The auditor checks ${plural(n, 'message')}`));
-      lead(flagged ? `${flagged} rejected.` : 'All pass.');
+      parts.push(h('h2', {}, `The auditor checks ${plural(step.audits.length, 'message')}`));
       parts.push(h('div', { class: 'audits' }, step.audits.map((a, i) => auditCard(a, i, i === cur.audit))));
     } else if (step.t === 'rollback') {
       const n = step.roll.pairs.length;
       parts.push(h('h2', {}, `${plural(n, 'message')} rewritten`));
-      lead('Everything from the earliest rejected message on is rewritten, with honest prompts.');
-      if (step.answer) parts.push(h('p', {}, 'Answer now: ', h('b', {}, step.answer.ans), mark(step.answer.ok)));
+      if (step.answer) parts.push(h('p', {}, 'Current answer: ', h('b', {}, step.answer.ans), mark(step.answer.ok)));
     } else {
       const f = step.fin;
       parts.push(h('h2', {}, `Final answer: ${f.ans}`, mark(f.ok)));
@@ -378,10 +359,11 @@
     const disc = (b, fill, d) => { s('circle', { cx: 13, cy: 8, r: 6.5, fill }, b); s('path', { d, stroke: '#fff', 'stroke-width': 1.8, fill: 'none', 'stroke-linecap': 'round' }, b); };
     L.append(
       item((b) => box(b, '#fbe9e6', '#d4483a', 2), 'compromised'),
-      item((b) => box(b, '#e4eefb', '#2a78d6'), 'read by the selected audit'),
+      item((b) => box(b, '#fff', '#2a78d6', 2.4), 'audited'),
+      item((b) => box(b, '#e4eefb', '#8fb4e3', 1.3), 'also reviewed'),
       item((b) => disc(b, '#1a9e6f', 'M10,8 L12.2,10.2 L16,6'), 'passed'),
       item((b) => disc(b, '#d4483a', 'M10.5,5.5 L15.5,10.5 M15.5,5.5 L10.5,10.5'), 'rejected'),
-      item((b) => box(b, '#fdeee5', '#e0602b', 2), 'rewritten'));
+      item((b) => box(b, '#f8e6f5', '#b0309e', 2), 'rewritten'));
   }
 
   function fromHash() {

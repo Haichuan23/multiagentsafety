@@ -2,7 +2,7 @@
   --ink: #141413; --muted: #6f6e68; --hair: #dedcd4; --hair2: #ebe9e2;
   --bg: #faf9f5; --card: #ffffff; --ivory: #f0eee6;
   --red: #d4483a; --red-bg: #fbe9e6; --blue: #2a78d6; --blue-bg: #e4eefb;
-  --orange: #e0602b; --orange-bg: #fdeee5; --big: #0d5e42; --small: #1baf7a; --pass: #1a9e6f;
+  --magenta: #b0309e; --magenta-bg: #f8e6f5; --big: #0d5e42; --small: #1baf7a; --pass: #1a9e6f;
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -50,14 +50,14 @@ h1 { font: 600 24px/1.15 var(--serif); margin: 0; }
 .node.empty rect.box { fill: none; stroke: var(--hair); stroke-dasharray: 4 3; }
 .node.empty text.name { fill: #c4c2b9; }
 .node.mal rect.box { fill: var(--red-bg); stroke: var(--red); stroke-width: 2; }
-.node.region rect.box { fill: var(--blue-bg); stroke: var(--blue); stroke-width: 1.8; }
+.node.region rect.box { fill: var(--blue-bg); stroke: #8fb4e3; }
 .node.mal.region rect.box { fill: #ecdff2; stroke: var(--red); }
-.node.fresh rect.box { fill: var(--orange-bg); stroke: var(--orange); stroke-width: 2; }
+.node.fresh rect.box { fill: var(--magenta-bg); stroke: var(--magenta); stroke-width: 2; }
 .node.inspected rect.box { stroke: var(--ink); stroke-width: 2.6; }
 .node:not(.empty):hover rect.box { stroke: var(--ink); }
 .node.appear { animation: appear .45s ease-out both; }
 @keyframes appear { from { opacity: 0; } to { opacity: 1; } }
-.ring { fill: none; stroke-width: 2.6; }
+.ring { fill: none; stroke: var(--blue); stroke-width: 2.6; }
 .badge circle { stroke: #fff; stroke-width: 1.5; }
 .badge path { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .badge.pass circle { fill: var(--pass); }
